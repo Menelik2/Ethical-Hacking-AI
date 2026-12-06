@@ -1,0 +1,81 @@
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-thirty-two-characters-long")
+
+from app.db import Base, get_db
+from app.main import app
+from app.models import Scan, User
+
+engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+
+@pytest.fixture
+def client():
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=engine)
+
+
+def register(client, email):
+    return client.post("/api/auth/register", json={
+        "email": email,
+        "password": "Correct-Horse-Battery-42",
+        "workspace_mode": "beginner",
+    })
+
+
+def test_register_cookie_and_authenticated_profile(client):
+    response = register(client, "learner@example.org")
+    assert response.status_code == 201
+    assert response.json()["user"]["workspace_mode"] == "beginner"
+    assert "ehai_session" in response.cookies
+    assert client.get("/api/auth/me").json()["email"] == "learner@example.org"
+
+
+def test_duplicate_email_is_rejected(client):
+    assert register(client, "same@example.org").status_code == 201
+    assert register(client, "SAME@example.org").status_code == 409
+
+
+def test_login_and_logout(client):
+    register(client, "login@example.org")
+    client.post("/api/auth/logout")
+    response = client.post("/api/auth/login", json={
+        "email": "login@example.org",
+        "password": "Correct-Horse-Battery-42",
+    })
+    assert response.status_code == 200
+    assert client.get("/api/auth/me").status_code == 200
+    client.post("/api/auth/logout")
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_users_cannot_read_another_users_scan(client):
+    first = register(client, "first@example.org")
+    assert first.status_code == 201
+    with TestingSessionLocal() as db:
+        owner = db.query(User).filter_by(email="first@example.org").one()
+        db.add(Scan(id="owned-scan-id", user_id=owner.id, hostname="example.org", status="completed"))
+        db.commit()
+
+    register(client, "second@example.org")
+    response = client.get("/api/scans/owned-scan-id")
+    assert response.status_code == 404
