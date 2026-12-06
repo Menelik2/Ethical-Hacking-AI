@@ -12,7 +12,7 @@ Serve two audiences from one product:
 2. **API (FastAPI):** authentication boundary, validation, authorization, target verification, scan orchestration, and result delivery.
 3. **Verification service:** issues a random DNS TXT challenge at `_ehai-verification.<domain>`. Only a matching TXT record allows an assessment.
 4. **Assessment worker:** performs bounded, non-invasive checks. The first version does not crawl, fuzz, exploit, brute-force, or submit forms.
-5. **Persistence:** SQLite is for local development only. Production should use PostgreSQL with tenant-scoped rows and migrations.
+5. **Persistence:** SQLAlchemy models store users, expiring DNS challenges, verified domains, and scan history in PostgreSQL (SQLite remains the default for simple local runs). Every domain and scan query is scoped to the authenticated user. Schema changes currently use SQLAlchemy create-all; add Alembic migrations before production upgrades.
 6. **AI Security Copilot:** backend-only OpenAI-compatible provider adapter receives the question plus bounded scan findings and numeric summary fields. It never receives credentials, cookies, request headers, or response bodies. Model output is advisory; the model has no tools and cannot change scan scope or execute actions.
 
 ## Initial assessment checks
@@ -36,8 +36,8 @@ Serve two audiences from one product:
 ### M1 — Foundation (this commit)
 Dark dashboard shell, API health endpoint, DNS ownership challenge, passive HTTPS/header assessment, tests, and local development instructions.
 
-### M2 — Production identity and persistence
-Authentication, organizations/projects, PostgreSQL, migrations, role-based access, audit events, and API rate limits.
+### M2 — Identity and persistence (foundation implemented)
+Email/password registration, Argon2 password hashes, 12-hour JWT sessions in HttpOnly cookies, beginner/professional workspace selection, PostgreSQL-compatible SQLAlchemy models, persistent DNS challenges/domains/scans, and user-scoped scan retrieval. Production still needs migrations, account recovery, rate limiting, organization roles, audit events, and CSRF/origin hardening.
 
 ### M3 — Worker isolation
 Durable queue, isolated containers, egress allowlists, quotas, cancellation, and scan status streaming.
