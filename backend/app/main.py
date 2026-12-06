@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import httpx
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.cors import CORSMiddleware\nfrom fastapi.responses import JSONResponse\nfrom starlette.requests import Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 load_dotenv()
 
 from .ai import ask_copilot
-from .auth import create_access_token, get_current_user, hash_password, verify_password
+from .auth import create_access_token, get_current_user, hash_password, verify_password, validate_auth_config
 from .db import SessionLocal, get_db, init_db
 from .models import DomainChallenge, Scan, User, VerifiedDomain, now_utc
 from .scanner import run_passive_assessment
