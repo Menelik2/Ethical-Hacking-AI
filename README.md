@@ -31,7 +31,7 @@ FastAPI application
 - `docs/ARCHITECTURE.md` — design decisions and roadmap.
 - `docker-compose.yml` — local development services.
 
-## Configure the AI Copilot\n\nCopy `backend/.env.example` to your local environment configuration and set `AI_API_KEY`. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. These values must be configured in the backend runtime only; never put provider keys in frontend variables or commit real secrets. See [AI Copilot setup](docs/AI_COPILOT.md).\n\n## Run locally
+## Configure the AI Copilot\n\nCopy `backend/.env.example` to your local environment configuration and set `AI_API_KEY`. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. These values must be configured in the backend runtime only; never put provider keys in frontend variables or commit real secrets. See [AI Copilot setup](docs/AI_COPILOT.md).\n\n## Accounts and database\n\nThe API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.\n\nFor local PostgreSQL development, copy `backend/.env.example` to `backend/.env`, set a random `JWT_SECRET`, and set `DATABASE_URL`. `docker compose up --build` starts PostgreSQL and the API; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.\n\n## Run locally
 
 ### Backend
 
@@ -55,6 +55,6 @@ Set `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000` in `frontend/.env.local` if need
 
 ## Current status
 
-This is an early development foundation, not production-ready. Domain challenges, verified-target state, and scan results currently live in process memory. Add authentication, per-user authorization, durable PostgreSQL persistence, audit logging, rate limits, a durable job queue, secrets management, and isolated scan workers before public deployment. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
+This is an early development foundation, not production-ready. Accounts, DNS challenges, verified domains, and scan history are persisted; PostgreSQL is supported. The initial worker still runs as an in-process FastAPI background task. Before public deployment, add Alembic migrations, rate limiting, password recovery, CSRF/origin enforcement, audit logging, durable queue workers, isolated egress controls, backups, and monitoring. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
 
 See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md).
