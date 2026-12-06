@@ -31,7 +31,17 @@ FastAPI application
 - `docs/ARCHITECTURE.md` — design decisions and roadmap.
 - `docker-compose.yml` — local development services.
 
-## Configure the AI Copilot\n\nCopy `backend/.env.example` to your local environment configuration and set `AI_API_KEY`. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. These values must be configured in the backend runtime only; never put provider keys in frontend variables or commit real secrets. See [AI Copilot setup](docs/AI_COPILOT.md).\n\n## Accounts and database\n\nThe API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.\n\nFor local PostgreSQL development, copy `backend/.env.example` to `backend/.env`, set a random `JWT_SECRET`, and set `DATABASE_URL`. `docker compose up --build` starts PostgreSQL and the API; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.\n\n## Run locally
+## Configure the AI Copilot
+
+Copy `backend/.env.example` to your local environment configuration and set `AI_API_KEY`. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. These values must be configured in the backend runtime only; never put provider keys in frontend variables or commit real secrets. See [AI Copilot setup](docs/AI_COPILOT.md).
+
+## Accounts and database
+
+The API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.
+
+For local PostgreSQL development, copy `backend/.env.example` to the repository root as `.env` for Docker Compose (or to `backend/.env` when running the API directly), then set a random `JWT_SECRET` and a strong `POSTGRES_PASSWORD`. Run `docker compose up --build` to start PostgreSQL and the API; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.
+
+## Run locally
 
 ### Backend
 
@@ -51,7 +61,7 @@ npm install
 npm run dev
 ```
 
-Set `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000` in `frontend/.env.local` if needed.
+Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local` if needed; use the same hostname (`localhost`) in the frontend URL and API URL so browser session cookies work.
 
 ## Current status
 
