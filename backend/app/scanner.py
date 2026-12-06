@@ -1,11 +1,10 @@
-"""Non-invasive checks only: HTTPS metadata and response security headers."""
+"""Non-invasive checks only, pinned to an IP already validated as public."""
 from __future__ import annotations
 
+import http.client
 import socket
 import ssl
 from datetime import datetime, timezone
-
-import httpx
 
 from .security import resolve_public_addresses
 
@@ -18,75 +17,70 @@ SECURITY_HEADERS = {
 }
 
 
-def inspect_tls(hostname: str) -> dict:
-    context = ssl.create_default_context()
-    with socket.create_connection((hostname, 443), timeout=5) as raw:
-        with context.wrap_socket(raw, server_hostname=hostname) as connection:
-            cert = connection.getpeercert()
-            expires = cert.get("notAfter")
-            expiry = ssl.cert_time_to_seconds(expires) if expires else None
-            days_left = int((expiry - datetime.now(timezone.utc).timestamp()) / 86400) if expiry else None
-            return {
-                "protocol": connection.version(),
-                "cipher": connection.cipher()[0] if connection.cipher() else None,
-                "certificate_expires": expires,
-                "certificate_days_remaining": days_left,
-            }
-
-
 def run_passive_assessment(hostname: str) -> dict:
-    # Resolve before connecting. Redirects are deliberately disabled.
+    # Resolve once, reject any non-public answer, then connect to that exact IP.
+    # This avoids a second hostname resolution between validation and connection.
     addresses = resolve_public_addresses(hostname)
+    ip = addresses[0]
     findings: list[dict] = []
     tls: dict | None = None
-    try:
-        tls = inspect_tls(hostname)
-        if tls.get("certificate_days_remaining") is not None and tls["certificate_days_remaining"] < 14:
-            findings.append({
-                "id": "TLS-CERT-EXPIRING",
-                "title": "TLS certificate expires soon",
-                "severity": "Medium",
-                "evidence": f"Certificate has {tls['certificate_days_remaining']} days remaining.",
-                "remediation": "Renew the certificate and automate renewal monitoring.",
-            })
-    except (OSError, ssl.SSLError, TimeoutError) as exc:
-        findings.append({
-            "id": "TLS-CONNECTION-FAILED",
-            "title": "Could not establish a verified TLS connection",
-            "severity": "High",
-            "evidence": type(exc).__name__,
-            "remediation": "Confirm that the hostname serves HTTPS with a valid certificate on port 443.",
-        })
 
     try:
-        with httpx.Client(
-            timeout=httpx.Timeout(8.0, connect=4.0),
-            follow_redirects=False,
-            verify=True,
-            headers={"User-Agent": "EthicalHackingAI/0.1 (+authorized passive assessment)"},
-        ) as client:
-            response = client.get(f"https://{hostname}/")
-            headers = {key.lower(): value for key, value in response.headers.items()}
-            for name, (severity, remediation) in SECURITY_HEADERS.items():
-                if name not in headers:
+        context = ssl.create_default_context()
+        with socket.create_connection((ip, 443), timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname=hostname) as connection:
+                cert = connection.getpeercert()
+                expires = cert.get("notAfter")
+                expiry = ssl.cert_time_to_seconds(expires) if expires else None
+                days_left = int((expiry - datetime.now(timezone.utc).timestamp()) / 86400) if expiry else None
+                tls = {
+                    "protocol": connection.version(),
+                    "cipher": connection.cipher()[0] if connection.cipher() else None,
+                    "certificate_expires": expires,
+                    "certificate_days_remaining": days_left,
+                }
+                if days_left is not None and days_left < 14:
                     findings.append({
-                        "id": f"HEADER-{name.upper().replace('-', '-')}",
-                        "title": f"Missing {name}",
-                        "severity": severity,
-                        "evidence": f"The HTTPS response did not include {name}.",
-                        "remediation": remediation,
+                        "id": "TLS-CERT-EXPIRING",
+                        "title": "TLS certificate expires soon",
+                        "severity": "Medium",
+                        "evidence": f"Certificate has {days_left} days remaining.",
+                        "remediation": "Renew the certificate and automate renewal monitoring.",
                     })
-            findings.append({
-                "id": "HTTP-STATUS",
-                "title": "HTTPS endpoint responded",
-                "severity": "Info",
-                "evidence": f"Received HTTP {response.status_code}; redirects are not followed.",
-                "remediation": "Review the response status and confirm it is expected for the public homepage.",
-            })
-    except httpx.HTTPError as exc:
+
+                request = (
+                    f"GET / HTTP/1.1\\r\\nHost: {hostname}\\r\\n"
+                    "User-Agent: EthicalHackingAI/0.1 (+authorized passive assessment)\\r\\n"
+                    "Accept: */*\\r\\nConnection: close\\r\\n\\r\\n"
+                )
+                connection.sendall(request.encode("ascii"))
+                response = http.client.HTTPResponse(connection)
+                response.begin()
+                status = response.status
+                headers = {key.lower(): value for key, value in response.getheaders()}
+                # Read a bounded amount only; response body is not stored or analyzed.
+                response.read(1024)
+
+        for name, (severity, remediation) in SECURITY_HEADERS.items():
+            if name not in headers:
+                findings.append({
+                    "id": f"HEADER-{name.upper()}",
+                    "title": f"Missing {name}",
+                    "severity": severity,
+                    "evidence": f"The HTTPS response did not include {name}.",
+                    "remediation": remediation,
+                })
         findings.append({
-            "id": "HTTPS-REQUEST-FAILED",
-            "title": "HTTPS request failed",
+            "id": "HTTP-STATUS",
+            "title": "HTTPS endpoint responded",
+            "severity": "Info",
+            "evidence": f"Received HTTP {status}; redirects are not followed.",
+            "remediation": "Review the response status and confirm it is expected for the public homepage.",
+        })
+    except (OSError, ssl.SSLError, TimeoutError, http.client.HTTPException) as exc:
+        findings.append({
+            "id": "HTTPS-CONNECTION-FAILED",
+            "title": "Could not complete a verified HTTPS check",
             "severity": "High",
             "evidence": type(exc).__name__,
             "remediation": "Check HTTPS availability, certificate validity, and server connectivity.",
