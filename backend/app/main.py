@@ -13,14 +13,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-load_dotenv()\n\nfrom .ai import ask_copilot
+load_dotenv()
+
+from .ai import ask_copilot
 from .auth import create_access_token, get_current_user, hash_password, verify_password
 from .db import SessionLocal, get_db, init_db
 from .models import DomainChallenge, Scan, User, VerifiedDomain, now_utc
 from .scanner import run_passive_assessment
 from .security import issue_challenge, normalize_hostname, resolve_public_addresses, verify_dns_challenge
-
-load_dotenv()
 
 app = FastAPI(
     title="Ethical Hacking AI API",
@@ -110,7 +110,9 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     db.add(user)
     db.commit()
     db.refresh(user)
-    token = create_access_token(user.id)\n    response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")\n    return {"user": public_user(user)}
+    token = create_access_token(user.id)
+    response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")
+    return {"user": public_user(user)}
 
 
 @app.post("/api/auth/login")
@@ -119,7 +121,9 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    token = create_access_token(user.id)\n    response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")\n    return {"user": public_user(user)}
+    token = create_access_token(user.id)
+    response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")
+    return {"user": public_user(user)}
 
 
 @app.get("/api/auth/me")
