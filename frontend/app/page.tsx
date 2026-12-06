@@ -7,10 +7,11 @@ import {
   ChevronRight, Bell, TerminalSquare, Zap
 } from "lucide-react";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 type Finding = { id?: string; title?: string; name?: string; severity: string; evidence?: string; detail?: string; remediation?: string; };
 type ScanResult = { hostname: string; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
+type ScanHistoryItem = { id: string; hostname: string; status: string; created_at: string | null; completed_at: string | null; summary?: { total?: number; high?: number } | null };
 
 const navigation = [
   { label: "Overview", Icon: Activity },
@@ -45,6 +46,7 @@ export default function Home() {
   const [workspaceMode, setWorkspaceMode] = useState<"beginner"|"professional">("beginner");
   const [authMessage, setAuthMessage] = useState("");
   const [latestScanId, setLatestScanId] = useState<string|null>(null);
+  const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
 
   useEffect(() => {
     fetch(API + "/api/auth/me", { credentials: "include" })
@@ -60,6 +62,20 @@ export default function Home() {
       .then(response => response.json())
       .then(data => setCopilotConfigured(Boolean(data.configured)))
       .catch(() => setCopilotConfigured(false));
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    request("/api/scans").then(async (rows: ScanHistoryItem[]) => {
+      setScanHistory(rows);
+      if (rows.length > 0) {
+        setLatestScanId(rows[0].id);
+        if (rows[0].status === "completed") {
+          const detail = await request("/api/scans/" + rows[0].id);
+          if (detail.result) setScanResult(detail.result);
+        }
+      }
+    }).catch(() => setScanHistory([]));
   }, [authUser]);
 
   async function submitAuth(event: FormEvent) {
@@ -127,7 +143,7 @@ export default function Home() {
         await new Promise(resolve => setTimeout(resolve, 1000));
         result = await request("/api/scans/" + queued.id);
       }
-      if (result.status === "completed") { setScanResult(result.result); setMessage("Assessment completed."); }
+      if (result.status === "completed") { setScanResult(result.result); setScanHistory(items => [{ id: queued.id, hostname, status: "completed", created_at: new Date().toISOString(), completed_at: new Date().toISOString(), summary: result.result.summary }, ...items.filter(item => item.id !== queued.id)]); setMessage("Assessment completed."); }
       else setMessage(result.error || "Assessment is still processing. Refresh the scan later.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Verification or scan failed."); }
     finally { setBusy(false); }
@@ -175,6 +191,7 @@ export default function Home() {
           </div>
 
           <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div><div className="findings-list">{findings.slice(0,4).map((f:Finding,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
+          {scanHistory.length>0&&<section className="panel history-panel"><div className="panel-heading"><div className="panel-icon cyan"><Clock3 size={18}/></div><div><h3>Assessment history</h3><p>Your saved scans, visible only to your account</p></div><span className="updated">{scanHistory.length} recent</span></div><div className="history-list">{scanHistory.slice(0,8).map(item=><button className="history-row" key={item.id} onClick={async()=>{setLatestScanId(item.id);try{const detail=await request("/api/scans/"+item.id);if(detail.result)setScanResult(detail.result);setMessage("Loaded saved assessment.");}catch(error){setMessage(error instanceof Error?error.message:"Could not load assessment.");}}}><span className="history-domain">{item.hostname}</span><span className={"history-status "+item.status}>{item.status}</span><span className="history-date">{item.created_at?new Date(item.created_at).toLocaleString():"—"}</span><ArrowUpRight size={14}/></button>)}</div></section>}
           <footer><span>ETHICAL HACKING AI <b>•</b> DEFENSIVE SECURITY PLATFORM</span><span><ShieldCheck size={13}/> Built for responsible security testing</span></footer>
         </div>
       </section>
