@@ -1,0 +1,106 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Activity, ArrowUpRight, Shield, ShieldCheck, Globe2, ScanSearch,
+  BrainCircuit, BookOpen, Clock3, CircleAlert, CheckCircle2, LockKeyhole,
+  ChevronRight, Search, Bell, Menu, TerminalSquare, Zap
+} from "lucide-react";
+
+const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+const demoFindings = [
+  { name: "Content Security Policy", host: "demo.acme.test", severity: "High", detail: "Content-Security-Policy header was not detected." },
+  { name: "HTTP Strict Transport Security", host: "demo.acme.test", severity: "High", detail: "HSTS header was not detected." },
+  { name: "Referrer Policy", host: "demo.acme.test", severity: "Low", detail: "Referrer-Policy header was not detected." }
+];
+
+export default function Home() {
+  const [hostname, setHostname] = useState("");
+  const [challenge, setChallenge] = useState<{record_name:string;record_value:string;instructions:string}|null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [scanResult, setScanResult] = useState<any>(null);
+  const [active, setActive] = useState("Overview");
+
+  async function request(path: string, body?: object) {
+    const response = await fetch(API + path, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Request failed");
+    return data;
+  }
+
+  async function createChallenge() {
+    setBusy(true); setMessage(""); setChallenge(null); setScanResult(null);
+    try { setChallenge(await request("/api/targets/challenge", { hostname })); setMessage("Add the DNS TXT record below, then verify ownership."); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "Could not create verification challenge."); }
+    finally { setBusy(false); }
+  }
+
+  async function verifyAndScan() {
+    setBusy(true); setMessage("");
+    try {
+      await request("/api/targets/verify", { hostname });
+      const queued = await request("/api/scans", { hostname });
+      setMessage("Ownership verified. Running passive assessment…");
+      let result = await request("/api/scans/" + queued.id);
+      for (let i = 0; i < 12 && result.status !== "completed" && result.status !== "failed"; i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        result = await request("/api/scans/" + queued.id);
+      }
+      if (result.status === "completed") { setScanResult(result.result); setMessage("Assessment completed."); }
+      else setMessage(result.error || "Assessment is still processing. Refresh the scan later.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Verification or scan failed."); }
+    finally { setBusy(false); }
+  }
+
+  const findings = scanResult?.findings || demoFindings;
+  const counts = scanResult?.summary || { critical: 0, high: 2, medium: 1, low: 1 };
+
+  return (
+    <main className="shell">
+      <aside className="sidebar">
+        <div className="brand"><div className="brand-mark"><ShieldCheck size={22}/></div><div><strong>ETHICAL<span>AI</span></strong><small>WEB SECURITY PLATFORM</small></div></div>
+        <div className="workspace-label">WORKSPACE</div>
+        <nav>
+          {[["Overview",Activity],["Asset inventory",Globe2],["Security scans",ScanSearch],["AI Security Copilot",BrainCircuit],["Learning center",BookOpen]].map(([label,Icon]:any) => (
+            <button key={label} className={active===label?"nav-item selected":"nav-item"} onClick={()=>setActive(label)}><Icon size={17}/><span>{label}</span>{label==="AI Security Copilot"&&<span className="new-tag">AI</span>}</button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom"><div className="secure-card"><div className="secure-icon"><LockKeyhole size={16}/></div><strong>Stay in scope</strong><p>Only assess websites you own or have permission to test.</p><span><span className="dot"/> Protection active</span></div><div className="profile"><div className="avatar">EH</div><div><strong>Security workspace</strong><small>Free workspace</small></div><ChevronRight size={16}/></div></div>
+      </aside>
+
+      <section className="main-area">
+        <header className="topbar"><div className="crumb"><span>Workspace</span><ChevronRight size={14}/><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i/> All systems operational</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">EH</div></div></header>
+        <div className="content">
+          <div className="welcome-row"><div><div className="eyebrow"><span className="pulse"/> SECURITY COMMAND CENTER</div><h1>Good evening. <span>Stay one step ahead.</span></h1><p className="subtitle">Your security overview, insights, and authorized assessments in one place.</p></div><button className="date-chip"><Clock3 size={15}/> Live workspace</button></div>
+
+          <div className="hero-card"><div className="hero-glow"/><div className="hero-copy"><div className="hero-label"><Zap size={14}/> AI-POWERED WEB DEFENSE</div><h2>Know your weaknesses.<br/><span>Strengthen your defense.</span></h2><p>Assess your website's security posture with clear evidence and actionable remediation guidance.</p><a href="#new-scan" className="hero-link">Start a security assessment <ArrowUpRight size={16}/></a></div><div className="hero-graphic"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="shield-graphic"><Shield size={76} strokeWidth={1.1}/><CheckCircle2 size={25} className="shield-check"/></div><div className="orbit-node node-a"/><div className="orbit-node node-b"/><div className="orbit-node node-c"/></div></div>
+
+          <div className="section-heading"><div><h3>Security overview</h3><p>A snapshot of your workspace posture</p></div><span className="updated">Updated just now</span></div>
+          <div className="stats-grid">
+            <Stat icon={<Globe2/>} label="Protected assets" value={scanResult?1:"—"} note="Verified domains" tone="blue"/>
+            <Stat icon={<ScanSearch/>} label="Assessments" value={scanResult?1:"—"} note="Passive checks" tone="violet"/>
+            <Stat icon={<CircleAlert/>} label="High risk findings" value={counts.high} note="Review recommended" tone="orange"/>
+            <Stat icon={<ShieldCheck/>} label="Security score" value={scanResult?Math.max(0,100-(counts.critical*25+counts.high*15+counts.medium*7+counts.low*2))+"%":"—"} note="Based on latest scan" tone="green"/>
+          </div>
+
+          <div className="workspace-grid">
+            <section className="panel scan-panel" id="new-scan"><div className="panel-heading"><div className="panel-icon cyan"><ScanSearch size={18}/></div><div><h3>New security assessment</h3><p>Verify your domain before running checks</p></div><span className="passive-tag">PASSIVE ONLY</span></div><label htmlFor="target">Website domain</label><div className="input-wrap"><Globe2 size={17}/><input id="target" value={hostname} onChange={e=>setHostname(e.target.value)} placeholder="https://yourwebsite.com"/><button onClick={createChallenge} disabled={busy||hostname.trim().length<3}>{busy?"Working…":"Verify domain"}</button></div><p className="helper">A DNS TXT record proves you control the domain. No exploit attempts are performed.</p>{challenge&&<div className="challenge"><strong>Publish this DNS TXT record</strong><div><small>Record name</small><code>{challenge.record_name}</code></div><div><small>Record value</small><code>{challenge.record_value}</code></div><button onClick={verifyAndScan} disabled={busy}>{busy?"Verifying…":"Verify ownership & run scan"} <ArrowUpRight size={15}/></button></div>}{message&&<p className="message">{message}</p>}</section>
+
+            <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Your defensive security companion</p></div><span className="ai-status"><i/> READY</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Understand your security posture</strong><p>Get clear explanations of findings, risk context, and practical fixes.</p></div></div><div className="suggestions"><button onClick={()=>setMessage("AI explanations are planned for the next milestone. Scan findings will be the evidence source.")}>Explain a vulnerability <ArrowUpRight size={13}/></button><button onClick={()=>setMessage("The first release checks HTTPS, TLS certificates, and security response headers.")}>What does this scanner check? <ArrowUpRight size={13}/></button></div><div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>AI module foundation</span></div></section>
+          </div>
+
+          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div><div className="findings-list">{findings.slice(0,4).map((f:any,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
+          <footer><span>ETHICAL HACKING AI <b>•</b> DEFENSIVE SECURITY PLATFORM</span><span><ShieldCheck size={13}/> Built for responsible security testing</span></footer>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Stat({icon,label,value,note,tone}:any){return <div className="stat-card"><div className={"stat-icon "+tone}>{icon}</div><span className="stat-label">{label}</span><strong>{value}</strong><small>{note}</small></div>}
