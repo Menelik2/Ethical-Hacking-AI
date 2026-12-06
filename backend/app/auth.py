@@ -24,7 +24,11 @@ def _secret() -> str:
     return secret
 
 
-def validate_auth_config() -> None:\n    _secret()\n\n\ndef hash_password(password: str) -> str:
+def validate_auth_config() -> None:
+    _secret()
+
+
+def hash_password(password: str) -> str:
     return password_hash.hash(password)
 
 
