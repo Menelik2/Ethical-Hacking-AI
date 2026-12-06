@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, JSON
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(512))
+    workspace_mode: Mapped[str] = mapped_column(String(20), default="beginner")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    domains: Mapped[list["VerifiedDomain"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    scans: Mapped[list["Scan"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class DomainChallenge(Base):
+    __tablename__ = "domain_challenges"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    hostname: Mapped[str] = mapped_column(String(253), index=True)
+    token: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VerifiedDomain(Base):
+    __tablename__ = "verified_domains"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    hostname: Mapped[str] = mapped_column(String(253), index=True)
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    user: Mapped[User] = relationship(back_populates="domains")
+
+
+class Scan(Base):
+    __tablename__ = "scans"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    hostname: Mapped[str] = mapped_column(String(253), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    user: Mapped[User] = relationship(back_populates="scans")
