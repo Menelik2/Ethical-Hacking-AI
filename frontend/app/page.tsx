@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity, ArrowUpRight, Shield, ShieldCheck, Globe2, ScanSearch,
   BrainCircuit, BookOpen, Clock3, CircleAlert, CheckCircle2, LockKeyhole,
@@ -22,6 +22,27 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [scanResult, setScanResult] = useState<any>(null);
   const [active, setActive] = useState("Overview");
+  const [copilotQuestion, setCopilotQuestion] = useState("");
+  const [copilotAnswer, setCopilotAnswer] = useState("");
+  const [copilotBusy, setCopilotBusy] = useState(false);
+  const [copilotConfigured, setCopilotConfigured] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    fetch(API + "/api/copilot/status").then(r => r.json()).then(d => setCopilotConfigured(Boolean(d.configured))).catch(() => setCopilotConfigured(false));
+  }, []);
+
+  async function askCopilot(question?: string) {
+    const prompt = (question || copilotQuestion).trim();
+    if (!prompt || copilotBusy) return;
+    setCopilotBusy(true); setCopilotAnswer("");
+    try {
+      const data = await request("/api/copilot/chat", { question: prompt, scan_result: scanResult });
+      setCopilotAnswer(data.answer || "The AI returned no answer.");
+      setCopilotQuestion("");
+    } catch (error) {
+      setCopilotAnswer(error instanceof Error ? error.message : "Could not contact the AI provider.");
+    } finally { setCopilotBusy(false); }
+  }
 
   async function request(path: string, body?: object) {
     const response = await fetch(API + path, {
@@ -92,7 +113,7 @@ export default function Home() {
           <div className="workspace-grid">
             <section className="panel scan-panel" id="new-scan"><div className="panel-heading"><div className="panel-icon cyan"><ScanSearch size={18}/></div><div><h3>New security assessment</h3><p>Verify your domain before running checks</p></div><span className="passive-tag">PASSIVE ONLY</span></div><label htmlFor="target">Website domain</label><div className="input-wrap"><Globe2 size={17}/><input id="target" value={hostname} onChange={e=>setHostname(e.target.value)} placeholder="https://yourwebsite.com"/><button onClick={createChallenge} disabled={busy||hostname.trim().length<3}>{busy?"Working…":"Verify domain"}</button></div><p className="helper">A DNS TXT record proves you control the domain. No exploit attempts are performed.</p>{challenge&&<div className="challenge"><strong>Publish this DNS TXT record</strong><div><small>Record name</small><code>{challenge.record_name}</code></div><div><small>Record value</small><code>{challenge.record_value}</code></div><button onClick={verifyAndScan} disabled={busy}>{busy?"Verifying…":"Verify ownership & run scan"} <ArrowUpRight size={15}/></button></div>}{message&&<p className="message">{message}</p>}</section>
 
-            <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Your defensive security companion</p></div><span className="ai-status"><i/> READY</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Understand your security posture</strong><p>Get clear explanations of findings, risk context, and practical fixes.</p></div></div><div className="suggestions"><button onClick={()=>setMessage("AI explanations are planned for the next milestone. Scan findings will be the evidence source.")}>Explain a vulnerability <ArrowUpRight size={13}/></button><button onClick={()=>setMessage("The first release checks HTTPS, TLS certificates, and security response headers.")}>What does this scanner check? <ArrowUpRight size={13}/></button></div><div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>AI module foundation</span></div></section>
+            <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Ask questions about web security and your scan evidence</p></div><span className="ai-status"><i/> {copilotConfigured===null?"CHECKING":copilotConfigured?"CONNECTED":"SETUP NEEDED"}</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Evidence-grounded security guidance</strong><p>The assistant explains findings and suggests defensive fixes. It cannot run scans or execute commands.</p></div></div><div className="suggestions"><button onClick={()=>askCopilot("Explain the most important web security headers and how to configure them.")} disabled={copilotBusy}>Explain important security headers <ArrowUpRight size={13}/></button><button onClick={()=>askCopilot("How should I prioritize and remediate the findings from my latest assessment?")} disabled={copilotBusy||!scanResult}>Prioritize my latest scan findings <ArrowUpRight size={13}/></button></div><form className="copilot-chat" onSubmit={e=>{e.preventDefault();askCopilot();}}><input value={copilotQuestion} onChange={e=>setCopilotQuestion(e.target.value)} placeholder="Ask a web security question…" maxLength={4000}/><button type="submit" disabled={copilotBusy||!copilotQuestion.trim()}>{copilotBusy?"Thinking…":"Ask AI"}</button></form>{copilotAnswer&&<div className="copilot-answer"><strong>Copilot response</strong><p>{copilotAnswer}</p></div>}{copilotConfigured===false&&<p className="helper">To activate AI, configure AI_API_KEY in the backend environment. Your key stays on the server.</p>}<div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>No autonomous actions</span></div></section>
           </div>
 
           <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div><div className="findings-list">{findings.slice(0,4).map((f:any,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
