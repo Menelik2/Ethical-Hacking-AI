@@ -7,13 +7,13 @@ from datetime import datetime, timezone
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .ai import ask_copilot
+load_dotenv()\n\nfrom .ai import ask_copilot
 from .auth import create_access_token, get_current_user, hash_password, verify_password
 from .db import SessionLocal, get_db, init_db
 from .models import DomainChallenge, Scan, User, VerifiedDomain, now_utc
@@ -32,7 +32,7 @@ origins = [item.strip() for item in os.getenv("CORS_ORIGINS", "http://localhost:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -100,7 +100,7 @@ def health():
 
 
 @app.post("/api/auth/register", status_code=201)
-def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
@@ -110,16 +110,16 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.add(user)
     db.commit()
     db.refresh(user)
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": public_user(user)}
+    token = create_access_token(user.id)\n    response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")\n    return {"user": public_user(user)}
 
 
 @app.post("/api/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": public_user(user)}
+    token = create_access_token(user.id)\n    response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")\n    return {"user": public_user(user)}
 
 
 @app.get("/api/auth/me")
