@@ -46,7 +46,8 @@ def test_register_cookie_and_authenticated_profile(client):
     response = register(client, "learner@example.org")
     assert response.status_code == 201
     assert response.json()["user"]["workspace_mode"] == "beginner"
-    assert "ehai_session" in response.cookies\n    assert response.headers.get("set-cookie", "").lower().find("httponly") >= 0
+    assert "ehai_session" in response.cookies
+    assert response.headers.get("set-cookie", "").lower().find("httponly") >= 0
     assert client.get("/api/auth/me").json()["email"] == "learner@example.org"
 
 
