@@ -1,40 +1,52 @@
 from __future__ import annotations
 
+import os
+import re
 import uuid
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from .ai import ask_copilot
+from .auth import create_access_token, get_current_user, hash_password, verify_password
+from .db import SessionLocal, get_db, init_db
+from .models import DomainChallenge, Scan, User, VerifiedDomain, now_utc
 from .scanner import run_passive_assessment
-from .security import (
-    TargetChallenge,
-    issue_challenge,
-    normalize_hostname,
-    resolve_public_addresses,
-    verify_dns_challenge,
-)
+from .security import issue_challenge, normalize_hostname, resolve_public_addresses, verify_dns_challenge
+
+load_dotenv()
 
 app = FastAPI(
     title="Ethical Hacking AI API",
-    version="0.2.0",
+    version="0.3.0",
     description="Defensive, ownership-verified, passive web security assessments.",
 )
 
+origins = [item.strip() for item in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if item.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-challenges: dict[str, TargetChallenge] = {}
-verified_targets: set[str] = set()
-scans: dict[str, dict] = {}
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=12, max_length=128)
+    workspace_mode: str = Field(default="beginner", pattern="^(beginner|professional)$")
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class TargetRequest(BaseModel):
@@ -47,38 +59,95 @@ class ScanRequest(BaseModel):
 
 class CopilotRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
-    scan_result: dict | None = None
+    scan_id: str | None = Field(default=None, max_length=36)
+
+
+def public_user(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "workspace_mode": user.workspace_mode,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+    }
 
 
 def execute_scan(scan_id: str, hostname: str) -> None:
-    try:
-        result = run_passive_assessment(hostname)
-        scans[scan_id] = {"id": scan_id, "status": "completed", "result": result}
-    except Exception as exc:
-        scans[scan_id] = {
-            "id": scan_id,
-            "hostname": hostname,
-            "status": "failed",
-            "error": type(exc).__name__,
-            "completed_at": datetime.now(timezone.utc).isoformat(),
-        }
+    # Background work opens its own DB session; request sessions are never shared.
+    with SessionLocal() as db:
+        scan = db.get(Scan, scan_id)
+        if scan is None:
+            return
+        try:
+            result = run_passive_assessment(hostname)
+            scan.status = "completed"
+            scan.result_json = result
+            scan.completed_at = now_utc()
+        except Exception as exc:
+            scan.status = "failed"
+            scan.error = type(exc).__name__
+            scan.completed_at = now_utc()
+        db.commit()
+
+
+@app.on_event("startup")
+def startup() -> None:
+    init_db()
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ethical-hacking-ai-api", "version": "0.2.0"}
+    return {"status": "ok", "service": "ethical-hacking-ai-api", "version": "0.3.0"}
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    user = User(email=email, password_hash=hash_password(payload.password), workspace_mode=payload.workspace_mode)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": public_user(user)}
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": public_user(user)}
+
+
+@app.get("/api/auth/me")
+def me(user: User = Depends(get_current_user)):
+    return public_user(user)
 
 
 @app.get("/api/copilot/status")
-def copilot_status():
-    import os
+def copilot_status(user: User = Depends(get_current_user)):
     return {"configured": bool(os.getenv("AI_API_KEY", "").strip())}
 
 
 @app.post("/api/copilot/chat")
-async def copilot_chat(payload: CopilotRequest):
+async def copilot_chat(
+    payload: CopilotRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scan_result = None
+    if payload.scan_id:
+        scan = db.scalar(select(Scan).where(Scan.id == payload.scan_id, Scan.user_id == user.id))
+        if scan is None:
+            raise HTTPException(status_code=404, detail="Scan not found.")
+        if scan.status != "completed" or not scan.result_json:
+            raise HTTPException(status_code=409, detail="That scan has no completed results yet.")
+        scan_result = scan.result_json
     try:
-        answer = await ask_copilot(payload.question.strip(), payload.scan_result)
+        answer = await ask_copilot(payload.question.strip(), scan_result)
         return {"answer": answer}
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -95,63 +164,126 @@ async def copilot_chat(payload: CopilotRequest):
         raise HTTPException(status_code=502, detail="AI provider is temporarily unreachable.") from exc
 
 
+@app.get("/api/targets")
+def list_targets(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(VerifiedDomain).where(VerifiedDomain.user_id == user.id).order_by(VerifiedDomain.verified_at.desc())).all()
+    return [{"hostname": row.hostname, "verified_at": row.verified_at.isoformat()} for row in rows]
+
+
 @app.post("/api/targets/challenge")
-def create_target_challenge(payload: TargetRequest):
+def create_target_challenge(payload: TargetRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
         hostname = normalize_hostname(payload.hostname)
         resolve_public_addresses(hostname)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     challenge = issue_challenge(hostname)
-    challenges[hostname] = challenge
+    existing = db.scalar(select(DomainChallenge).where(DomainChallenge.user_id == user.id, DomainChallenge.hostname == hostname))
+    if existing:
+        existing.token = challenge.token
+        existing.expires_at = int(datetime.now(timezone.utc).timestamp()) + 600
+    else:
+        db.add(DomainChallenge(
+            user_id=user.id,
+            hostname=hostname,
+            token=challenge.token,
+            expires_at=int(datetime.now(timezone.utc).timestamp()) + 600,
+        ))
+    db.commit()
     return {
         "hostname": hostname,
         "record_type": "TXT",
         "record_name": challenge.record_name,
         "record_value": challenge.token,
+        "expires_in_seconds": 600,
         "instructions": f"Publish this TXT record, then verify ownership of {hostname}.",
     }
 
 
 @app.post("/api/targets/verify")
-def verify_target(payload: TargetRequest):
+def verify_target(payload: TargetRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
         hostname = normalize_hostname(payload.hostname)
         resolve_public_addresses(hostname)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    challenge = challenges.get(hostname)
-    if not challenge:
+    challenge_row = db.scalar(select(DomainChallenge).where(
+        DomainChallenge.user_id == user.id,
+        DomainChallenge.hostname == hostname,
+    ))
+    if challenge_row is None:
         raise HTTPException(status_code=404, detail="Create a DNS verification challenge first.")
+    if challenge_row.expires_at < int(datetime.now(timezone.utc).timestamp()):
+        db.delete(challenge_row)
+        db.commit()
+        raise HTTPException(status_code=410, detail="DNS verification challenge expired. Create a new one.")
+    from .security import TargetChallenge
+    challenge = TargetChallenge(
+        hostname=hostname,
+        token=challenge_row.token,
+        record_name=f"_ehai-verification.{hostname}",
+    )
     if not verify_dns_challenge(challenge):
         raise HTTPException(status_code=403, detail="DNS TXT ownership proof was not found.")
-    verified_targets.add(hostname)
-    del challenges[hostname]
+    verified = db.scalar(select(VerifiedDomain).where(
+        VerifiedDomain.user_id == user.id,
+        VerifiedDomain.hostname == hostname,
+    ))
+    if verified is None:
+        db.add(VerifiedDomain(user_id=user.id, hostname=hostname))
+    db.delete(challenge_row)
+    db.commit()
     return {"hostname": hostname, "verified": True}
 
 
 @app.post("/api/scans", status_code=202)
-def start_scan(payload: ScanRequest, background_tasks: BackgroundTasks):
+def start_scan(
+    payload: ScanRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     try:
         hostname = normalize_hostname(payload.hostname)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if hostname not in verified_targets:
-        raise HTTPException(status_code=403, detail="Verify domain ownership before scanning.")
+    verified = db.scalar(select(VerifiedDomain).where(
+        VerifiedDomain.user_id == user.id,
+        VerifiedDomain.hostname == hostname,
+    ))
+    if verified is None:
+        raise HTTPException(status_code=403, detail="Verify this domain under your account before scanning.")
     scan_id = str(uuid.uuid4())
-    scans[scan_id] = {
-        "id": scan_id,
-        "hostname": hostname,
-        "status": "queued",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
+    db.add(Scan(id=scan_id, user_id=user.id, hostname=hostname, status="queued"))
+    db.commit()
     background_tasks.add_task(execute_scan, scan_id, hostname)
-    return {"id": scan_id, "status": "queued"}
+    return {"id": scan_id, "hostname": hostname, "status": "queued"}
+
+
+@app.get("/api/scans")
+def list_scans(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Scan).where(Scan.user_id == user.id).order_by(Scan.created_at.desc()).limit(100)).all()
+    return [{
+        "id": row.id,
+        "hostname": row.hostname,
+        "status": row.status,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
+        "summary": row.result_json.get("summary") if row.result_json else None,
+    } for row in rows]
 
 
 @app.get("/api/scans/{scan_id}")
-def get_scan(scan_id: str):
-    scan = scans.get(scan_id)
-    if not scan:
+def get_scan(scan_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    scan = db.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == user.id))
+    if scan is None:
         raise HTTPException(status_code=404, detail="Scan not found.")
-    return scan
+    return {
+        "id": scan.id,
+        "hostname": scan.hostname,
+        "status": scan.status,
+        "result": scan.result_json,
+        "error": scan.error,
+        "created_at": scan.created_at.isoformat() if scan.created_at else None,
+        "completed_at": scan.completed_at.isoformat() if scan.completed_at else None,
+    }
