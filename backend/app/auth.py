@@ -4,7 +4,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Cookie, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
@@ -43,12 +43,14 @@ def create_access_token(user_id: int) -> str:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    session_cookie: str | None = Cookie(default=None, alias="ehai_session"),
     db: Session = Depends(get_db),
 ) -> User:
-    if credentials is None:
+    token = credentials.credentials if credentials else session_cookie
+    if not token:
         raise HTTPException(status_code=401, detail="Sign in to continue.")
     try:
-        payload = jwt.decode(credentials.credentials, _secret(), algorithms=[ALGORITHM])
+        payload = jwt.decode(token, _secret(), algorithms=[ALGORITHM])
         user_id = int(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, TypeError, ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=401, detail="Your session is invalid or expired. Sign in again.") from exc
