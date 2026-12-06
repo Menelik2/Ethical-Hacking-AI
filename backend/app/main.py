@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 import httpx
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
-from fastapi.middleware.cors import CORSMiddleware\nfrom fastapi.responses import JSONResponse\nfrom starlette.requests import Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -91,6 +93,7 @@ def execute_scan(scan_id: str, hostname: str) -> None:
 
 @app.on_event("startup")
 def startup() -> None:
+    validate_auth_config()
     init_db()
 
 
@@ -129,6 +132,12 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
 @app.get("/api/auth/me")
 def me(user: User = Depends(get_current_user)):
     return public_user(user)
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response):
+    response.delete_cookie("ehai_session", path="/", httponly=True, samesite="lax")
+    return {"logged_out": True}
 
 
 @app.get("/api/copilot/status")
