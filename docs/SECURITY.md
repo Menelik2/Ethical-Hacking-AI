@@ -16,8 +16,8 @@ No exploitation, payload injection, password attacks, credential stuffing, steal
 
 ## Production checklist
 
-- Require authenticated accounts and tenant-level authorization.
-- Use HTTPS, secure cookies, CSRF protection where applicable, and strict CORS.
+- Require authenticated accounts and tenant-level authorization. The current foundation uses user-scoped ownership checks and HttpOnly JWT cookies.
+- Deploy only behind HTTPS, set COOKIE_SECURE=true, restrict CORS_ORIGINS to the exact frontend origin, and add CSRF/origin protections at the reverse proxy before production.
 - Store secrets in a managed secret store; never commit API keys.
 - Add audit logs, quotas, abuse monitoring, and incident response.
 - Run workers in isolated containers with deny-by-default egress.
