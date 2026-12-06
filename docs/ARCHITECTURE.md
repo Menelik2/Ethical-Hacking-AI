@@ -13,7 +13,7 @@ Serve two audiences from one product:
 3. **Verification service:** issues a random DNS TXT challenge at `_ehai-verification.<domain>`. Only a matching TXT record allows an assessment.
 4. **Assessment worker:** performs bounded, non-invasive checks. The first version does not crawl, fuzz, exploit, brute-force, or submit forms.
 5. **Persistence:** SQLite is for local development only. Production should use PostgreSQL with tenant-scoped rows and migrations.
-6. **AI explanation adapter:** future provider abstraction receives sanitized findings only; never receives credentials, cookies, or secrets. Model output is advisory and must not change scan scope or execute tools.
+6. **AI Security Copilot:** backend-only OpenAI-compatible provider adapter receives the question plus bounded scan findings and numeric summary fields. It never receives credentials, cookies, request headers, or response bodies. Model output is advisory; the model has no tools and cannot change scan scope or execute actions.
 
 ## Initial assessment checks
 
@@ -42,8 +42,8 @@ Authentication, organizations/projects, PostgreSQL, migrations, role-based acces
 ### M3 — Worker isolation
 Durable queue, isolated containers, egress allowlists, quotas, cancellation, and scan status streaming.
 
-### M4 — AI security copilot
-Provider-agnostic explanation service, evidence-grounded answers, safe learning mode, and human-reviewed remediation suggestions.
+### M4 — AI security copilot (foundation implemented)
+Provider-configurable chat-completions adapter, evidence-bounded context, defensive system policy, dashboard chat UI, and configuration documentation. Production still requires user authentication, usage quotas, provider cost controls, and evaluation of model outputs.
 
 ### M5 — Reporting and integrations
 PDF/JSON reports, scheduled assessments, notifications, and CI integration for owned applications.
