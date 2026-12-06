@@ -9,7 +9,18 @@ import {
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
-type Finding = { id?: string; title?: string; name?: string; severity: string; evidence?: string; detail?: string; remediation?: string; };\ntype ScanResult = { hostname: string; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };\n\nconst navigation = [\n  { label: "Overview", Icon: Activity },\n  { label: "Asset inventory", Icon: Globe2 },\n  { label: "Security scans", Icon: ScanSearch },\n  { label: "AI Security Copilot", Icon: BrainCircuit },\n  { label: "Learning center", Icon: BookOpen },\n] as const;\n\nconst demoFindings = [
+type Finding = { id?: string; title?: string; name?: string; severity: string; evidence?: string; detail?: string; remediation?: string; };
+type ScanResult = { hostname: string; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
+
+const navigation = [
+  { label: "Overview", Icon: Activity },
+  { label: "Asset inventory", Icon: Globe2 },
+  { label: "Security scans", Icon: ScanSearch },
+  { label: "AI Security Copilot", Icon: BrainCircuit },
+  { label: "Learning center", Icon: BookOpen },
+] as const;
+
+const demoFindings = [
   { name: "Content Security Policy", host: "demo.acme.test", severity: "High", detail: "Content-Security-Policy header was not detected." },
   { name: "HTTP Strict Transport Security", host: "demo.acme.test", severity: "High", detail: "HSTS header was not detected." },
   { name: "Referrer Policy", host: "demo.acme.test", severity: "Low", detail: "Referrer-Policy header was not detected." }
@@ -88,7 +99,9 @@ export default function Home() {
         <div className="brand"><div className="brand-mark"><ShieldCheck size={22}/></div><div><strong>ETHICAL<span>AI</span></strong><small>WEB SECURITY PLATFORM</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav>
-          {navigation.map(({ label, Icon }) => (\n            <button key={label} className={active===label?"nav-item selected":"nav-item"} onClick={()=>setActive(label)}><Icon size={17}/><span>{label}</span>{label==="AI Security Copilot"&&<span className="new-tag">AI</span>}</button>\n          ))}
+          {navigation.map(({ label, Icon }) => (
+            <button key={label} className={active===label?"nav-item selected":"nav-item"} onClick={()=>setActive(label)}><Icon size={17}/><span>{label}</span>{label==="AI Security Copilot"&&<span className="new-tag">AI</span>}</button>
+          ))}
         </nav>
         <div className="sidebar-bottom"><div className="secure-card"><div className="secure-icon"><LockKeyhole size={16}/></div><strong>Stay in scope</strong><p>Only assess websites you own or have permission to test.</p><span><span className="dot"/> Protection active</span></div><div className="profile"><div className="avatar">EH</div><div><strong>Security workspace</strong><small>Free workspace</small></div><ChevronRight size={16}/></div></div>
       </aside>
