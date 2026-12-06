@@ -36,7 +36,7 @@ export default function Home() {
   const [copilotQuestion, setCopilotQuestion] = useState("");
   const [copilotAnswer, setCopilotAnswer] = useState("");
   const [copilotBusy, setCopilotBusy] = useState(false);
-  const [copilotConfigured, setCopilotConfigured] = useState<boolean | null>(null);
+  const [copilotConfigured, setCopilotConfigured] = useState<boolean | null>(null);\n  const [authUser, setAuthUser] = useState<{id:number;email:string;workspace_mode:"beginner"|"professional"}|null>(null);\n  const [authLoading, setAuthLoading] = useState(true);\n  const [authMode, setAuthMode] = useState<"login"|"register">("register");\n  const [authEmail, setAuthEmail] = useState("");\n  const [authPassword, setAuthPassword] = useState("");\n  const [workspaceMode, setWorkspaceMode] = useState<"beginner"|"professional">("beginner");\n  const [authMessage, setAuthMessage] = useState("");\n  const [latestScanId, setLatestScanId] = useState<string|null>(null);
 
   useEffect(() => {
     fetch(API + "/api/copilot/status").then(r => r.json()).then(d => setCopilotConfigured(Boolean(d.configured))).catch(() => setCopilotConfigured(false));
@@ -47,7 +47,7 @@ export default function Home() {
     if (!prompt || copilotBusy) return;
     setCopilotBusy(true); setCopilotAnswer("");
     try {
-      const data = await request("/api/copilot/chat", { question: prompt, scan_result: scanResult });
+      const data = await request("/api/copilot/chat", { question: prompt, scan_id: latestScanId });
       setCopilotAnswer(data.answer || "The AI returned no answer.");
       setCopilotQuestion("");
     } catch (error) {
@@ -57,7 +57,7 @@ export default function Home() {
 
   async function request(path: string, body?: object) {
     const response = await fetch(API + path, {
-      method: body ? "POST" : "GET",
+      method: body ? "POST" : "GET",\n      credentials: "include",
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined
     });
@@ -77,7 +77,7 @@ export default function Home() {
     setBusy(true); setMessage("");
     try {
       await request("/api/targets/verify", { hostname });
-      const queued = await request("/api/scans", { hostname });
+      const queued = await request("/api/scans", { hostname });\n      setLatestScanId(queued.id);
       setMessage("Ownership verified. Running passive assessment…");
       let result = await request("/api/scans/" + queued.id);
       for (let i = 0; i < 12 && result.status !== "completed" && result.status !== "failed"; i++) {
@@ -90,7 +90,7 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  const findings = scanResult?.findings || demoFindings;
+  if (authLoading) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><h1>Loading your workspace…</h1></div></main>;\n\n  if (!authUser) return <main className="auth-shell"><section className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><div className="eyebrow"><span className="pulse"/> DEFENSIVE SECURITY WORKSPACE</div><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="subtitle">Secure your web applications with evidence-based security assessments.</p><form onSubmit={submitAuth} className="auth-form"><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/>{authMode === "register"&&<><label htmlFor="workspace-mode">Workspace experience</label><select id="workspace-mode" value={workspaceMode} onChange={e=>setWorkspaceMode(e.target.value as "beginner"|"professional")}><option value="beginner">Beginner — guided explanations</option><option value="professional">Professional — concise technical view</option></select></>}<button type="submit">{authMode === "register" ? "Create secure account" : "Sign in"}</button>{authMessage&&<p className="message">{authMessage}</p>}</form><p className="auth-switch">{authMode === "register" ? "Already have an account?" : "New to Ethical Hacking AI?"} <button onClick={()=>{setAuthMode(authMode === "register" ? "login" : "register");setAuthMessage("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p><p className="helper">Sessions use HttpOnly cookies. Use a unique password and only assess domains you are authorized to test.</p></section></main>;\n\n  const findings = scanResult?.findings || demoFindings;
   const counts = scanResult?.summary || { critical: 0, high: 2, medium: 1, low: 1 };
 
   return (
@@ -103,11 +103,11 @@ export default function Home() {
             <button key={label} className={active===label?"nav-item selected":"nav-item"} onClick={()=>setActive(label)}><Icon size={17}/><span>{label}</span>{label==="AI Security Copilot"&&<span className="new-tag">AI</span>}</button>
           ))}
         </nav>
-        <div className="sidebar-bottom"><div className="secure-card"><div className="secure-icon"><LockKeyhole size={16}/></div><strong>Stay in scope</strong><p>Only assess websites you own or have permission to test.</p><span><span className="dot"/> Protection active</span></div><div className="profile"><div className="avatar">EH</div><div><strong>Security workspace</strong><small>Free workspace</small></div><ChevronRight size={16}/></div></div>
+        <div className="sidebar-bottom"><div className="secure-card"><div className="secure-icon"><LockKeyhole size={16}/></div><strong>Stay in scope</strong><p>Only assess websites you own or have permission to test.</p><span><span className="dot"/> Protection active</span></div><div className="profile"><div className="avatar">EH</div><div><strong>{authUser.email}</strong><small>{authUser.workspace_mode} workspace</small></div><ChevronRight size={16}/></div></div>
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><div className="crumb"><span>Workspace</span><ChevronRight size={14}/><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i/> All systems operational</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><div className="avatar small">EH</div></div></header>
+        <header className="topbar"><div className="crumb"><span>Workspace</span><ChevronRight size={14}/><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i/> All systems operational</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><button className="signout-button" onClick={signOut}>Sign out</button><div className="avatar small">EH</div></div></header>
         <div className="content">
           <div className="welcome-row"><div><div className="eyebrow"><span className="pulse"/> SECURITY COMMAND CENTER</div><h1>Good evening. <span>Stay one step ahead.</span></h1><p className="subtitle">Your security overview, insights, and authorized assessments in one place.</p></div><button className="date-chip"><Clock3 size={15}/> Live workspace</button></div>
 
