@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowUpRight, Shield, ShieldCheck, Globe2, ScanSearch,
   BrainCircuit, BookOpen, Clock3, CircleAlert, CheckCircle2, LockKeyhole,
@@ -36,11 +36,52 @@ export default function Home() {
   const [copilotQuestion, setCopilotQuestion] = useState("");
   const [copilotAnswer, setCopilotAnswer] = useState("");
   const [copilotBusy, setCopilotBusy] = useState(false);
-  const [copilotConfigured, setCopilotConfigured] = useState<boolean | null>(null);\n  const [authUser, setAuthUser] = useState<{id:number;email:string;workspace_mode:"beginner"|"professional"}|null>(null);\n  const [authLoading, setAuthLoading] = useState(true);\n  const [authMode, setAuthMode] = useState<"login"|"register">("register");\n  const [authEmail, setAuthEmail] = useState("");\n  const [authPassword, setAuthPassword] = useState("");\n  const [workspaceMode, setWorkspaceMode] = useState<"beginner"|"professional">("beginner");\n  const [authMessage, setAuthMessage] = useState("");\n  const [latestScanId, setLatestScanId] = useState<string|null>(null);
+  const [copilotConfigured, setCopilotConfigured] = useState<boolean | null>(null);
+  const [authUser, setAuthUser] = useState<{id:number;email:string;workspace_mode:"beginner"|"professional"}|null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<"login"|"register">("register");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [workspaceMode, setWorkspaceMode] = useState<"beginner"|"professional">("beginner");
+  const [authMessage, setAuthMessage] = useState("");
+  const [latestScanId, setLatestScanId] = useState<string|null>(null);
 
   useEffect(() => {
-    fetch(API + "/api/copilot/status").then(r => r.json()).then(d => setCopilotConfigured(Boolean(d.configured))).catch(() => setCopilotConfigured(false));
+    fetch(API + "/api/auth/me", { credentials: "include" })
+      .then(async response => { if (!response.ok) throw new Error("Not signed in"); return response.json(); })
+      .then(setAuthUser)
+      .catch(() => setAuthUser(null))
+      .finally(() => setAuthLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    fetch(API + "/api/copilot/status", { credentials: "include" })
+      .then(response => response.json())
+      .then(data => setCopilotConfigured(Boolean(data.configured)))
+      .catch(() => setCopilotConfigured(false));
+  }, [authUser]);
+
+  async function submitAuth(event: FormEvent) {
+    event.preventDefault();
+    setAuthMessage("");
+    try {
+      const path = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const body = authMode === "register"
+        ? { email: authEmail, password: authPassword, workspace_mode: workspaceMode }
+        : { email: authEmail, password: authPassword };
+      const result = await request(path, body);
+      setAuthUser(result.user);
+      setAuthPassword("");
+    } catch (error) {
+      setAuthMessage(error instanceof Error ? error.message : "Could not authenticate.");
+    }
+  }
+
+  async function signOut() {
+    try { await request("/api/auth/logout", {}); }
+    finally { setAuthUser(null); setScanResult(null); setLatestScanId(null); }
+  }
 
   async function askCopilot(question?: string) {
     const prompt = (question || copilotQuestion).trim();
@@ -57,7 +98,8 @@ export default function Home() {
 
   async function request(path: string, body?: object) {
     const response = await fetch(API + path, {
-      method: body ? "POST" : "GET",\n      credentials: "include",
+      method: body ? "POST" : "GET",
+      credentials: "include",
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined
     });
@@ -77,7 +119,8 @@ export default function Home() {
     setBusy(true); setMessage("");
     try {
       await request("/api/targets/verify", { hostname });
-      const queued = await request("/api/scans", { hostname });\n      setLatestScanId(queued.id);
+      const queued = await request("/api/scans", { hostname });
+      setLatestScanId(queued.id);
       setMessage("Ownership verified. Running passive assessment…");
       let result = await request("/api/scans/" + queued.id);
       for (let i = 0; i < 12 && result.status !== "completed" && result.status !== "failed"; i++) {
@@ -90,7 +133,11 @@ export default function Home() {
     finally { setBusy(false); }
   }
 
-  if (authLoading) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><h1>Loading your workspace…</h1></div></main>;\n\n  if (!authUser) return <main className="auth-shell"><section className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><div className="eyebrow"><span className="pulse"/> DEFENSIVE SECURITY WORKSPACE</div><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="subtitle">Secure your web applications with evidence-based security assessments.</p><form onSubmit={submitAuth} className="auth-form"><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/>{authMode === "register"&&<><label htmlFor="workspace-mode">Workspace experience</label><select id="workspace-mode" value={workspaceMode} onChange={e=>setWorkspaceMode(e.target.value as "beginner"|"professional")}><option value="beginner">Beginner — guided explanations</option><option value="professional">Professional — concise technical view</option></select></>}<button type="submit">{authMode === "register" ? "Create secure account" : "Sign in"}</button>{authMessage&&<p className="message">{authMessage}</p>}</form><p className="auth-switch">{authMode === "register" ? "Already have an account?" : "New to Ethical Hacking AI?"} <button onClick={()=>{setAuthMode(authMode === "register" ? "login" : "register");setAuthMessage("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p><p className="helper">Sessions use HttpOnly cookies. Use a unique password and only assess domains you are authorized to test.</p></section></main>;\n\n  const findings = scanResult?.findings || demoFindings;
+  if (authLoading) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><h1>Loading your workspace…</h1></div></main>;
+
+  if (!authUser) return <main className="auth-shell"><section className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><div className="eyebrow"><span className="pulse"/> DEFENSIVE SECURITY WORKSPACE</div><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="subtitle">Secure your web applications with evidence-based security assessments.</p><form onSubmit={submitAuth} className="auth-form"><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/>{authMode === "register"&&<><label htmlFor="workspace-mode">Workspace experience</label><select id="workspace-mode" value={workspaceMode} onChange={e=>setWorkspaceMode(e.target.value as "beginner"|"professional")}><option value="beginner">Beginner — guided explanations</option><option value="professional">Professional — concise technical view</option></select></>}<button type="submit">{authMode === "register" ? "Create secure account" : "Sign in"}</button>{authMessage&&<p className="message">{authMessage}</p>}</form><p className="auth-switch">{authMode === "register" ? "Already have an account?" : "New to Ethical Hacking AI?"} <button onClick={()=>{setAuthMode(authMode === "register" ? "login" : "register");setAuthMessage("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p><p className="helper">Sessions use HttpOnly cookies. Use a unique password and only assess domains you are authorized to test.</p></section></main>;
+
+  const findings = scanResult?.findings || demoFindings;
   const counts = scanResult?.summary || { critical: 0, high: 2, medium: 1, low: 1 };
 
   return (
