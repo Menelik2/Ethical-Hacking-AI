@@ -20,7 +20,7 @@ FastAPI application
        |-- Target policy / public-IP validation
        |-- Passive assessment engine (TLS + headers)
        |-- Scan result store (SQLite for local development)
-       |-- AI explanation adapter (provider integration is a later milestone)
+       |-- AI Security Copilot (provider adapter; evidence-only context)
 ```
 
 ## Repository layout
@@ -31,7 +31,7 @@ FastAPI application
 - `docs/ARCHITECTURE.md` — design decisions and roadmap.
 - `docker-compose.yml` — local development services.
 
-## Run locally
+## Configure the AI Copilot\n\nCopy `backend/.env.example` to your local environment configuration and set `AI_API_KEY`. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. These values must be configured in the backend runtime only; never put provider keys in frontend variables or commit real secrets. See [AI Copilot setup](docs/AI_COPILOT.md).\n\n## Run locally
 
 ### Backend
 
@@ -55,6 +55,6 @@ Set `NEXT_PUBLIC_API_URL=http://127.0.0.1:8000` in `frontend/.env.local` if need
 
 ## Current status
 
-This is the initial foundation, not a production-ready scanner. The local SQLite store and development CORS settings must be replaced/configured for deployment. Add authentication, per-user authorization, audit logging, a durable job queue, secrets management, and isolated scan workers before exposing it publicly.
+This is an early development foundation, not production-ready. Domain challenges, verified-target state, and scan results currently live in process memory. Add authentication, per-user authorization, durable PostgreSQL persistence, audit logging, rate limits, a durable job queue, secrets management, and isolated scan workers before public deployment. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
 
 See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md).
