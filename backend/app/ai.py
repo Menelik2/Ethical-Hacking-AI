@@ -47,7 +47,7 @@ async def ask_copilot(question: str, scan_result: dict[str, Any] | None = None) 
 
     context = {
         "hostname": str((scan_result or {}).get("hostname", ""))[:253],
-        "summary": (scan_result or {}).get("summary", {}),
+        "summary": {key: int(value) for key, value in (scan_result or {}).get("summary", {}).items() if key in {"total", "critical", "high", "medium", "low"} and isinstance(value, (int, float))},
         "findings": _safe_findings(scan_result),
     }
     payload = {
