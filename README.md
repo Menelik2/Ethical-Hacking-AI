@@ -39,7 +39,7 @@ Copy `backend/.env.example` to your local environment configuration and set `AI_
 
 The API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.
 
-For local PostgreSQL development, copy `backend/.env.example` to the repository root as `.env` for Docker Compose (or to `backend/.env` when running the API directly), then set a random `JWT_SECRET` and a strong `POSTGRES_PASSWORD`. Run `docker compose up --build` to start PostgreSQL and the API; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.
+For local PostgreSQL development, copy `backend/.env.example` to the repository root as `.env` for Docker Compose (or to `backend/.env` when running the API directly), then replace `JWT_SECRET` with a generated secret (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) and set a strong `POSTGRES_PASSWORD`. Run `docker compose up --build` to start PostgreSQL and the API; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.
 
 ## Run locally
 
