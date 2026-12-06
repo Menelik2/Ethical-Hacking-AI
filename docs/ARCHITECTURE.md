@@ -1,0 +1,49 @@
+# Architecture and roadmap
+
+## Product goals
+
+Serve two audiences from one product:
+- **Learners:** plain-language explanations, severity definitions, remediation steps, and safe guided workflows.
+- **Professionals:** verified asset inventory, repeatable assessments, evidence, findings, and exportable reports.
+
+## System boundaries
+
+1. **Web client (Next.js + TypeScript):** dashboard, asset onboarding, scan history, findings, and learning content. It never performs network scans in the browser.
+2. **API (FastAPI):** authentication boundary, validation, authorization, target verification, scan orchestration, and result delivery.
+3. **Verification service:** issues a random DNS TXT challenge at `_ehai-verification.<domain>`. Only a matching TXT record allows an assessment.
+4. **Assessment worker:** performs bounded, non-invasive checks. The first version does not crawl, fuzz, exploit, brute-force, or submit forms.
+5. **Persistence:** SQLite is for local development only. Production should use PostgreSQL with tenant-scoped rows and migrations.
+6. **AI explanation adapter:** future provider abstraction receives sanitized findings only; never receives credentials, cookies, or secrets. Model output is advisory and must not change scan scope or execute tools.
+
+## Initial assessment checks
+
+- HTTPS endpoint availability.
+- TLS certificate subject, issuer, expiry, and validity.
+- Presence and basic quality of security headers: HSTS, CSP, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy.
+- Evidence and remediation guidance for each finding.
+
+## Security invariants
+
+- Ownership proof is required before scanning.
+- Reject non-public IP destinations after DNS resolution to mitigate SSRF and DNS rebinding.
+- Do not follow redirects; a redirect can point outside the verified asset.
+- Apply connect/read timeouts, response-size limits, and request concurrency limits.
+- Never accept arbitrary ports, paths, headers, or request bodies from clients.
+- Persist audit events and enforce tenant isolation before production launch.
+
+## Milestones
+
+### M1 — Foundation (this commit)
+Dark dashboard shell, API health endpoint, DNS ownership challenge, passive HTTPS/header assessment, tests, and local development instructions.
+
+### M2 — Production identity and persistence
+Authentication, organizations/projects, PostgreSQL, migrations, role-based access, audit events, and API rate limits.
+
+### M3 — Worker isolation
+Durable queue, isolated containers, egress allowlists, quotas, cancellation, and scan status streaming.
+
+### M4 — AI security copilot
+Provider-agnostic explanation service, evidence-grounded answers, safe learning mode, and human-reviewed remediation suggestions.
+
+### M5 — Reporting and integrations
+PDF/JSON reports, scheduled assessments, notifications, and CI integration for owned applications.
