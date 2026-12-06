@@ -19,7 +19,7 @@ ALGORITHM = "HS256"
 
 def _secret() -> str:
     secret = os.getenv("JWT_SECRET", "").strip()
-    if len(secret) < 32:
+    if len(secret) < 32 or secret.startswith("replace-with-"):
         raise RuntimeError("JWT_SECRET must be set to a random value of at least 32 characters.")
     return secret
 
