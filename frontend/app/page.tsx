@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity, ArrowUpRight, Shield, ShieldCheck, Globe2, ScanSearch,
   BrainCircuit, BookOpen, Clock3, CircleAlert, CheckCircle2, LockKeyhole,
-  ChevronRight, Search, Bell, Menu, TerminalSquare, Zap
+  ChevronRight, Bell, TerminalSquare, Zap
 } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
-const demoFindings = [
+type Finding = { id?: string; title?: string; name?: string; severity: string; evidence?: string; detail?: string; remediation?: string; };\ntype ScanResult = { hostname: string; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };\n\nconst navigation = [\n  { label: "Overview", Icon: Activity },\n  { label: "Asset inventory", Icon: Globe2 },\n  { label: "Security scans", Icon: ScanSearch },\n  { label: "AI Security Copilot", Icon: BrainCircuit },\n  { label: "Learning center", Icon: BookOpen },\n] as const;\n\nconst demoFindings = [
   { name: "Content Security Policy", host: "demo.acme.test", severity: "High", detail: "Content-Security-Policy header was not detected." },
   { name: "HTTP Strict Transport Security", host: "demo.acme.test", severity: "High", detail: "HSTS header was not detected." },
   { name: "Referrer Policy", host: "demo.acme.test", severity: "Low", detail: "Referrer-Policy header was not detected." }
@@ -20,7 +20,7 @@ export default function Home() {
   const [challenge, setChallenge] = useState<{record_name:string;record_value:string;instructions:string}|null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [scanResult, setScanResult] = useState<any>(null);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [active, setActive] = useState("Overview");
   const [copilotQuestion, setCopilotQuestion] = useState("");
   const [copilotAnswer, setCopilotAnswer] = useState("");
@@ -88,9 +88,7 @@ export default function Home() {
         <div className="brand"><div className="brand-mark"><ShieldCheck size={22}/></div><div><strong>ETHICAL<span>AI</span></strong><small>WEB SECURITY PLATFORM</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav>
-          {[["Overview",Activity],["Asset inventory",Globe2],["Security scans",ScanSearch],["AI Security Copilot",BrainCircuit],["Learning center",BookOpen]].map(([label,Icon]:any) => (
-            <button key={label} className={active===label?"nav-item selected":"nav-item"} onClick={()=>setActive(label)}><Icon size={17}/><span>{label}</span>{label==="AI Security Copilot"&&<span className="new-tag">AI</span>}</button>
-          ))}
+          {navigation.map(({ label, Icon }) => (\n            <button key={label} className={active===label?"nav-item selected":"nav-item"} onClick={()=>setActive(label)}><Icon size={17}/><span>{label}</span>{label==="AI Security Copilot"&&<span className="new-tag">AI</span>}</button>\n          ))}
         </nav>
         <div className="sidebar-bottom"><div className="secure-card"><div className="secure-icon"><LockKeyhole size={16}/></div><strong>Stay in scope</strong><p>Only assess websites you own or have permission to test.</p><span><span className="dot"/> Protection active</span></div><div className="profile"><div className="avatar">EH</div><div><strong>Security workspace</strong><small>Free workspace</small></div><ChevronRight size={16}/></div></div>
       </aside>
@@ -100,7 +98,7 @@ export default function Home() {
         <div className="content">
           <div className="welcome-row"><div><div className="eyebrow"><span className="pulse"/> SECURITY COMMAND CENTER</div><h1>Good evening. <span>Stay one step ahead.</span></h1><p className="subtitle">Your security overview, insights, and authorized assessments in one place.</p></div><button className="date-chip"><Clock3 size={15}/> Live workspace</button></div>
 
-          <div className="hero-card"><div className="hero-glow"/><div className="hero-copy"><div className="hero-label"><Zap size={14}/> AI-POWERED WEB DEFENSE</div><h2>Know your weaknesses.<br/><span>Strengthen your defense.</span></h2><p>Assess your website's security posture with clear evidence and actionable remediation guidance.</p><a href="#new-scan" className="hero-link">Start a security assessment <ArrowUpRight size={16}/></a></div><div className="hero-graphic"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="shield-graphic"><Shield size={76} strokeWidth={1.1}/><CheckCircle2 size={25} className="shield-check"/></div><div className="orbit-node node-a"/><div className="orbit-node node-b"/><div className="orbit-node node-c"/></div></div>
+          <div className="hero-card"><div className="hero-glow"/><div className="hero-copy"><div className="hero-label"><Zap size={14}/> AI-POWERED WEB DEFENSE</div><h2>Know your weaknesses.<br/><span>Strengthen your defense.</span></h2><p>Assess your website&apos;s security posture with clear evidence and actionable remediation guidance.</p><a href="#new-scan" className="hero-link">Start a security assessment <ArrowUpRight size={16}/></a></div><div className="hero-graphic"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="shield-graphic"><Shield size={76} strokeWidth={1.1}/><CheckCircle2 size={25} className="shield-check"/></div><div className="orbit-node node-a"/><div className="orbit-node node-b"/><div className="orbit-node node-c"/></div></div>
 
           <div className="section-heading"><div><h3>Security overview</h3><p>A snapshot of your workspace posture</p></div><span className="updated">Updated just now</span></div>
           <div className="stats-grid">
@@ -116,7 +114,7 @@ export default function Home() {
             <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Ask questions about web security and your scan evidence</p></div><span className="ai-status"><i/> {copilotConfigured===null?"CHECKING":copilotConfigured?"CONNECTED":"SETUP NEEDED"}</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Evidence-grounded security guidance</strong><p>The assistant explains findings and suggests defensive fixes. It cannot run scans or execute commands.</p></div></div><div className="suggestions"><button onClick={()=>askCopilot("Explain the most important web security headers and how to configure them.")} disabled={copilotBusy}>Explain important security headers <ArrowUpRight size={13}/></button><button onClick={()=>askCopilot("How should I prioritize and remediate the findings from my latest assessment?")} disabled={copilotBusy||!scanResult}>Prioritize my latest scan findings <ArrowUpRight size={13}/></button></div><form className="copilot-chat" onSubmit={e=>{e.preventDefault();askCopilot();}}><input value={copilotQuestion} onChange={e=>setCopilotQuestion(e.target.value)} placeholder="Ask a web security question…" maxLength={4000}/><button type="submit" disabled={copilotBusy||!copilotQuestion.trim()}>{copilotBusy?"Thinking…":"Ask AI"}</button></form>{copilotAnswer&&<div className="copilot-answer"><strong>Copilot response</strong><p>{copilotAnswer}</p></div>}{copilotConfigured===false&&<p className="helper">To activate AI, configure AI_API_KEY in the backend environment. Your key stays on the server.</p>}<div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>No autonomous actions</span></div></section>
           </div>
 
-          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div><div className="findings-list">{findings.slice(0,4).map((f:any,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
+          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div><div className="findings-list">{findings.slice(0,4).map((f:Finding,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
           <footer><span>ETHICAL HACKING AI <b>•</b> DEFENSIVE SECURITY PLATFORM</span><span><ShieldCheck size={13}/> Built for responsible security testing</span></footer>
         </div>
       </section>
@@ -124,4 +122,4 @@ export default function Home() {
   );
 }
 
-function Stat({icon,label,value,note,tone}:any){return <div className="stat-card"><div className={"stat-icon "+tone}>{icon}</div><span className="stat-label">{label}</span><strong>{value}</strong><small>{note}</small></div>}
+function Stat({icon,label,value,note,tone}:{icon:ReactNode;label:string;value:string|number;note:string;tone:string}){return <div className="stat-card"><div className={"stat-icon "+tone}>{icon}</div><span className="stat-label">{label}</span><strong>{value}</strong><small>{note}</small></div>}
