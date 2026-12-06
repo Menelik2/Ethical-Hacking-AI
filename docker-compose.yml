@@ -1,8 +1,35 @@
 services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ethical_hacking_ai
+      POSTGRES_USER: ehai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ehai -d ethical_hacking_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://ehai:${POSTGRES_PASSWORD:-change-this-local-password}@database:5432/ethical_hacking_ai
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your environment}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+    depends_on:
+      database:
+        condition: service_healthy
     ports:
       - "8000:8000"
     restart: unless-stopped
-  # The frontend is easiest to run with npm run dev during development.
-  # Add a production frontend service and reverse proxy before deployment.
+
+volumes:
+  postgres_data:
