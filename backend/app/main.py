@@ -3,10 +3,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from .ai import ask_copilot
 from .scanner import run_passive_assessment
 from .security import (
     TargetChallenge,
@@ -18,11 +20,10 @@ from .security import (
 
 app = FastAPI(
     title="Ethical Hacking AI API",
-    version="0.1.0",
+    version="0.2.0",
     description="Defensive, ownership-verified, passive web security assessments.",
 )
 
-# Development-only origins. Replace with explicit production origins.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -44,6 +45,11 @@ class ScanRequest(BaseModel):
     hostname: str = Field(min_length=3, max_length=253)
 
 
+class CopilotRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=4000)
+    scan_result: dict | None = None
+
+
 def execute_scan(scan_id: str, hostname: str) -> None:
     try:
         result = run_passive_assessment(hostname)
@@ -51,6 +57,7 @@ def execute_scan(scan_id: str, hostname: str) -> None:
     except Exception as exc:
         scans[scan_id] = {
             "id": scan_id,
+            "hostname": hostname,
             "status": "failed",
             "error": type(exc).__name__,
             "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -59,7 +66,33 @@ def execute_scan(scan_id: str, hostname: str) -> None:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ethical-hacking-ai-api", "version": "0.1.0"}
+    return {"status": "ok", "service": "ethical-hacking-ai-api", "version": "0.2.0"}
+
+
+@app.get("/api/copilot/status")
+def copilot_status():
+    import os
+    return {"configured": bool(os.getenv("AI_API_KEY", "").strip())}
+
+
+@app.post("/api/copilot/chat")
+async def copilot_chat(payload: CopilotRequest):
+    try:
+        answer = await ask_copilot(payload.question.strip(), payload.scan_result)
+        return {"answer": answer}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status in (401, 403):
+            detail = "AI provider authentication failed. Check the backend API key."
+        elif status == 429:
+            detail = "AI provider rate limit reached. Try again shortly."
+        else:
+            detail = f"AI provider returned HTTP {status}."
+        raise HTTPException(status_code=502, detail=detail) from exc
+    except (httpx.TimeoutException, httpx.RequestError) as exc:
+        raise HTTPException(status_code=502, detail="AI provider is temporarily unreachable.") from exc
 
 
 @app.post("/api/targets/challenge")
