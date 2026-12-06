@@ -46,7 +46,7 @@ def test_register_cookie_and_authenticated_profile(client):
     response = register(client, "learner@example.org")
     assert response.status_code == 201
     assert response.json()["user"]["workspace_mode"] == "beginner"
-    assert "ehai_session" in response.cookies
+    assert "ehai_session" in response.cookies\n    assert response.headers.get("set-cookie", "").lower().find("httponly") >= 0
     assert client.get("/api/auth/me").json()["email"] == "learner@example.org"
 
 
@@ -79,3 +79,11 @@ def test_users_cannot_read_another_users_scan(client):
     register(client, "second@example.org")
     response = client.get("/api/scans/owned-scan-id")
     assert response.status_code == 404
+
+
+def test_unapproved_browser_origin_is_rejected(client):
+    response = client.post(
+        "/api/auth/logout",
+        headers={"Origin": "https://attacker.invalid"},
+    )
+    assert response.status_code == 403
