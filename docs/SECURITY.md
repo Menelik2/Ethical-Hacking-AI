@@ -19,9 +19,14 @@ No exploitation, payload injection, password attacks, credential stuffing, steal
 - Require authenticated accounts and tenant-level authorization. The current foundation uses user-scoped ownership checks and HttpOnly JWT cookies.
 - Deploy only behind HTTPS, set COOKIE_SECURE=true, restrict CORS_ORIGINS to the exact frontend origin, and add CSRF/origin protections at the reverse proxy before production.
 - Store secrets in a managed secret store; never commit API keys.
-- Add audit logs, quotas, abuse monitoring, and incident response.
+- Persistent per-account audit events now cover account sessions, domain verification, Copilot requests, scan lifecycle, and report downloads. Add centralized alerting, retention policy, quotas, distributed rate limiting, abuse monitoring, and incident response before public launch.
 - Run workers in isolated containers with deny-by-default egress.
 - Use PostgreSQL migrations and encrypted backups.
 - Perform independent security review before public launch.
 
 Report vulnerabilities in this project privately to the repository owner.
+
+
+## Audit and report access
+
+Audit events are account-scoped and omit passwords, session tokens, AI prompts, and response bodies. Users can read only events linked to their own account. PDF reports are generated from a completed scan after a user ownership check. Do not expose audit events or reports through public URLs.
