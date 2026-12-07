@@ -31,8 +31,7 @@ from .ai import ask_copilot
 from .auth import create_access_token, get_current_user, hash_password, verify_password, validate_auth_config
 from .db import get_db, init_db
 from .models import AuditEvent, DomainChallenge, RateLimitBucket, Scan, User, VerifiedDomain, now_utc
-from .scanner import run_passive_assessment
-from .security import issue_challenge, normalize_hostname, resolve_public_addresses, verify_dns_challenge
+from .security import issue_challenge, normalize_hostname, normalize_inspection_url, resolve_public_addresses, verify_dns_challenge
 
 app = FastAPI(
     title="Ethical Hacking AI API",
@@ -73,7 +72,8 @@ class TargetRequest(BaseModel):
 
 
 class ScanRequest(BaseModel):
-    hostname: str = Field(min_length=3, max_length=253)
+    hostname: str | None = Field(default=None, min_length=3, max_length=253)
+    url: str | None = Field(default=None, min_length=9, max_length=2309)
 
 
 class CopilotRequest(BaseModel):
@@ -308,9 +308,13 @@ def start_scan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    enforce_rate_limit(db, f"scan:{user.id}", 10, 3600)
+    if (payload.hostname is None) == (payload.url is None):
+        raise HTTPException(status_code=400, detail="Provide either a hostname or an HTTPS page URL.")
     try:
-        hostname = normalize_hostname(payload.hostname)
+        if payload.url is not None:
+            hostname, entry_path = normalize_inspection_url(payload.url)
+        else:
+            hostname, entry_path = normalize_hostname(payload.hostname), None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     verified = db.scalar(select(VerifiedDomain).where(
@@ -319,11 +323,12 @@ def start_scan(
     ))
     if verified is None:
         raise HTTPException(status_code=403, detail="Verify this domain under your account before scanning.")
+    enforce_rate_limit(db, f"scan:{user.id}", 10, 3600)
     scan_id = str(uuid.uuid4())
-    db.add(Scan(id=scan_id, user_id=user.id, hostname=hostname, status="queued"))
+    db.add(Scan(id=scan_id, user_id=user.id, hostname=hostname, entry_path=entry_path, status="queued"))
     record_audit(db, user.id, "scan.queued", "scan", scan_id, {"hostname": hostname})
     db.commit()
-    return {"id": scan_id, "hostname": hostname, "status": "queued"}
+    return {"id": scan_id, "hostname": hostname, "entry_path": entry_path, "status": "queued"}
 
 
 @app.get("/api/scans")
@@ -332,6 +337,7 @@ def list_scans(user: User = Depends(get_current_user), db: Session = Depends(get
     return [{
         "id": row.id,
         "hostname": row.hostname,
+        "entry_path": row.entry_path,
         "status": row.status,
         "attempt_count": row.attempt_count,
         "cancel_requested": row.cancel_requested,
@@ -349,6 +355,7 @@ def get_scan(scan_id: str, user: User = Depends(get_current_user), db: Session =
     return {
         "id": scan.id,
         "hostname": scan.hostname,
+        "entry_path": scan.entry_path,
         "status": scan.status,
         "attempt_count": scan.attempt_count,
         "cancel_requested": scan.cancel_requested,
@@ -409,6 +416,7 @@ def download_scan_json_report(scan_id: str, user: User = Depends(get_current_use
             "scan_id": scan.id,
             "hostname": scan.hostname,
             "completed_at": scan.completed_at.isoformat() if scan.completed_at else None,
+            "entry_path": scan.entry_path,
             "assessment": scan.result_json,
             "limitations": "Non-destructive assessment only. Findings require manual validation; this report is not proof that the target is vulnerability-free.",
         },
@@ -429,7 +437,7 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
     styles = getSampleStyleSheet()
     story = [
         Paragraph("Ethical Hacking AI — Security Assessment", styles["Title"]),
-        Paragraph(f"Target: {xml_escape(scan.hostname)}", styles["Heading2"]),
+        Paragraph(f"Target: {xml_escape(scan.hostname + (scan.entry_path or ""))}", styles["Heading2"]),
         Paragraph(f"Assessment date: {scan.completed_at.isoformat() if scan.completed_at else 'Unknown'}", styles["Normal"]),
         Spacer(1, 14),
         Paragraph("Executive summary", styles["Heading2"]),

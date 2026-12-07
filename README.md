@@ -44,7 +44,7 @@ Open [the Function Reviewer](http://localhost:3000/code-review) from Project Sca
 
 ## Verified website assessments
 
-Start the [backend services](#run-locally) and frontend, then open [http://localhost:3000](http://localhost:3000). Sign in, add a domain you control, and publish the DNS TXT challenge shown in the dashboard. Verify the domain to queue an assessment. Review coverage and findings in scan history when the worker finishes. Expand a finding to see the evidence and remediation. Passive findings cover unavailable and failing pages, HTML framing policy, cookie attributes and shared caching, and password form configuration.
+Start the [backend services](#run-locally) and frontend, then open [http://localhost:3000](http://localhost:3000). Sign in, open **Verified URL Inspector**, and paste a public HTTPS page URL. If the domain is new, publish the DNS TXT record shown in the dashboard and verify ownership. A full URL inspects only that page. Enter a bare hostname to run the bounded site assessment, which also inventories a discovered OpenAPI specification. Review coverage and findings in scan history when the worker finishes. Expand a finding to see the evidence and remediation. Use a direct URL on HTTPS port 443 without credentials, query parameters, or fragments. URL inspections make one request to the submitted page, with redirects and links outside the inspection. Passive findings cover unavailable and failing pages, HTML framing policy, cookie attributes and shared caching, and password form configuration.
 
 ## HackerOne report drafts
 

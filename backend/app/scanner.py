@@ -276,12 +276,13 @@ def inspect_password_form(findings: list[dict], hostname: str, path: str, form: 
                     "Submit credentials only to a trusted HTTPS endpoint on the verified application origin.")
 
 
-def run_passive_assessment(hostname: str) -> dict:
+def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> dict:
     findings: list[dict] = []
     addresses: list[str] = []
     tls: dict | None = None
     pages: list[dict] = []
-    queue = ["/"]
+    queue = [entry_path or "/"]
+    page_limit = MAX_PAGES if entry_path is None else 1
     visited: set[str] = set()
     started = time.monotonic()
     first_status: int | None = None
@@ -291,7 +292,7 @@ def run_passive_assessment(hostname: str) -> dict:
     exposed_server_values: set[str] = set()
     cookie_issues: set[str] = set()
 
-    while queue and len(visited) < MAX_PAGES and time.monotonic() - started < MAX_SCAN_SECONDS:
+    while queue and len(visited) < page_limit and time.monotonic() - started < MAX_SCAN_SECONDS:
         path = queue.pop(0)
         if path in visited:
             continue
@@ -348,7 +349,7 @@ def run_passive_assessment(hostname: str) -> dict:
                 for form in parser.forms:
                     if form["has_password"]:
                         inspect_password_form(findings, hostname, path, form)
-                for link in parser.links:
+                for link in parser.links if entry_path is None else ():
                     candidate = same_origin_crawl_path(hostname, path, link)
                     if candidate and candidate not in visited and candidate not in queue:
                         queue.append(candidate)
@@ -358,7 +359,8 @@ def run_passive_assessment(hostname: str) -> dict:
 
     api_inventory = None
     api_spec_path = None
-    for candidate in ('/openapi.json', '/api/openapi.json', '/swagger.json'):
+    spec_paths = ('/openapi.json', '/api/openapi.json', '/swagger.json') if entry_path is None else ()
+    for candidate in spec_paths:
         if time.monotonic() - started >= MAX_SCAN_SECONDS: break
         try:
             spec_status, spec_headers, spec_body, _, _ = fetch_page(hostname, candidate)
@@ -407,11 +409,12 @@ def run_passive_assessment(hostname: str) -> dict:
         "id": "HTTP-STATUS",
         "title": "HTTPS pages inspected",
         "severity": "Info",
-        "evidence": f"Inspected {len(pages)} same-origin page(s); root response status: {first_status if first_status is not None else 'unavailable'}. Redirects and external links were not followed.",
+        "evidence": f"Inspected {len(pages)} same-origin page(s); initial response status: {first_status if first_status is not None else 'unavailable'}. Redirects and external links were not followed.",
         "remediation": "Review the findings and manually validate context-dependent controls.",
     })
     return {
         "hostname": hostname,
+        "entry_path": entry_path,
         "resolved_addresses": addresses,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "tls": tls,
@@ -420,11 +423,11 @@ def run_passive_assessment(hostname: str) -> dict:
         "api_spec_path": api_spec_path,
         "crawl": {
             "pages_inspected": len(pages),
-            "page_limit": MAX_PAGES,
+            "page_limit": page_limit,
             "forms_observed": form_count,
             "password_forms_observed": password_form_count,
             "mixed_content_references": mixed_content_count,
-            "crawl_truncated": bool(queue) or len(visited) >= MAX_PAGES,
+            "crawl_truncated": bool(queue),
         },
         "findings": findings,
         "summary": {
@@ -434,5 +437,5 @@ def run_passive_assessment(hostname: str) -> dict:
             "medium": sum(f["severity"] == "Medium" for f in findings),
             "low": sum(f["severity"] == "Low" for f in findings),
         },
-        "scope": "Non-destructive HTTPS assessment with bounded same-origin GET crawling, TLS metadata, security headers, cookie attributes, CORS observation, CSP directives, mixed-content references, and passive OpenAPI/Swagger specification discovery. API operations are inventoried but never invoked. No form submissions, authentication attempts, exploit payloads, or state-changing requests.",
+        "scope": "Single-page HTTPS GET assessment of the supplied URL path. Observations include TLS, headers, cookies, and HTML metadata." if entry_path is not None else "Non-destructive HTTPS assessment with bounded same-origin GET crawling, TLS metadata, security headers, cookie attributes, CORS observation, CSP directives, mixed-content references, and passive OpenAPI/Swagger specification discovery. API operations are inventoried but never invoked. No form submissions, authentication attempts, exploit payloads, or state-changing requests.",
     }

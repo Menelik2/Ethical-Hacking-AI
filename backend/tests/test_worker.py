@@ -15,7 +15,7 @@ def make_session_factory():
     return sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
-def seed_scan(factory, *, cancel_requested=False):
+def seed_scan(factory, *, cancel_requested=False, entry_path=None):
     with factory() as db:
         user = User(email="worker@example.org", password_hash="not-used", workspace_mode="beginner")
         db.add(user)
@@ -24,6 +24,7 @@ def seed_scan(factory, *, cancel_requested=False):
             id="worker-scan-id",
             user_id=user.id,
             hostname="example.org",
+            entry_path=entry_path,
             status="queued",
             cancel_requested=cancel_requested,
         )
@@ -47,10 +48,11 @@ def test_worker_claims_each_queued_scan_once(monkeypatch):
 
 def test_worker_persists_result_and_audit_event(monkeypatch):
     factory = make_session_factory()
-    seed_scan(factory)
+    seed_scan(factory, entry_path="/docs")
     monkeypatch.setattr(worker, "SessionLocal", factory)
-    monkeypatch.setattr(worker, "run_passive_assessment", lambda hostname: {
+    monkeypatch.setattr(worker, "run_passive_assessment", lambda hostname, *, entry_path: {
         "hostname": hostname,
+        "entry_path": entry_path,
         "findings": [{"id": "HEADER-CSP"}],
     })
 
@@ -61,6 +63,7 @@ def test_worker_persists_result_and_audit_event(monkeypatch):
         scan = db.get(Scan, "worker-scan-id")
         assert scan.status == "completed"
         assert scan.result_json["hostname"] == "example.org"
+        assert scan.result_json["entry_path"] == "/docs"
         events = db.scalars(select(AuditEvent)).all()
         assert [event.event_type for event in events] == ["scan.completed"]
 
@@ -70,7 +73,8 @@ def test_worker_honors_cancellation_after_bounded_check(monkeypatch):
     seed_scan(factory)
     monkeypatch.setattr(worker, "SessionLocal", factory)
 
-    def assessment_finishes(hostname):
+    def assessment_finishes(hostname, *, entry_path):
+        assert entry_path is None
         with factory() as db:
             scan = db.get(Scan, "worker-scan-id")
             scan.cancel_requested = True

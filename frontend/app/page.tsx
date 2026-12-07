@@ -12,8 +12,8 @@ import {
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 type Finding = { id?: string; title?: string; name?: string; severity: string; evidence?: string; detail?: string; remediation?: string; };
-type ScanResult = { hostname: string; api_inventory?: { path_count:number; operation_count:number; security_scheme_names:string[]; operations_without_declared_security_count:number; external_or_non_https_servers:string[] } | null; api_spec_path?: string | null; crawl?: { pages_inspected:number; page_limit:number; forms_observed:number; password_forms_observed:number; mixed_content_references:number; crawl_truncated:boolean }; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
-type ScanHistoryItem = { id: string; hostname: string; status: string; created_at: string | null; completed_at: string | null; summary?: { total?: number; high?: number } | null };
+type ScanResult = { hostname: string; entry_path?: string | null; api_inventory?: { path_count:number; operation_count:number; security_scheme_names:string[]; operations_without_declared_security_count:number; external_or_non_https_servers:string[] } | null; api_spec_path?: string | null; crawl?: { pages_inspected:number; page_limit:number; forms_observed:number; password_forms_observed:number; mixed_content_references:number; crawl_truncated:boolean }; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
+type ScanHistoryItem = { id: string; hostname: string; entry_path?: string | null; status: string; created_at: string | null; completed_at: string | null; summary?: { total?: number; high?: number } | null };
 type AuditItem = { id:number; event_type:string; resource_type:string|null; resource_id:string|null; created_at:string|null };
 
 const navigation = [
@@ -30,8 +30,22 @@ const demoFindings = [
   { name: "Referrer Policy", host: "demo.acme.test", severity: "Low", detail: "Referrer-Policy header was not detected." }
 ];
 
+function scanInput(input: string) {
+  const value = input.trim();
+  const isUrl = value.includes("://");
+  if (!value || /[\s?#\\]/.test(value) || (!isUrl && /[/:@]/.test(value))) {
+    throw new Error("Enter a hostname or an HTTPS page URL without query parameters or a fragment.");
+  }
+  const parsed = new URL(isUrl ? value : "https://" + value);
+  if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password) {
+    throw new Error("Use HTTPS on port 443 without embedded credentials.");
+  }
+  const hostname = parsed.hostname.replace(/\.$/, "");
+  return { hostname, payload: isUrl ? { url: value } : { hostname } };
+}
+
 export default function Home() {
-  const [hostname, setHostname] = useState("");
+  const [target, setTarget] = useState("");
   const [challenge, setChallenge] = useState<{record_name:string;record_value:string;instructions:string}|null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -135,31 +149,55 @@ export default function Home() {
     return data;
   }
 
-  async function createChallenge() {
-    setBusy(true); setMessage(""); setChallenge(null); setScanResult(null);
-    try { setChallenge(await request("/api/targets/challenge", { hostname })); setMessage("Add the DNS TXT record below, then verify ownership."); }
-    catch (error) { setMessage(error instanceof Error ? error.message : "Could not create verification challenge."); }
-    finally { setBusy(false); }
+  async function queueAssessment(payload: { url: string } | { hostname: string }) {
+    const queued = await request("/api/scans", payload);
+    setLatestScanId(queued.id);
+    const item: ScanHistoryItem = {
+      id: queued.id, hostname: queued.hostname, entry_path: queued.entry_path, status: queued.status,
+      created_at: new Date().toISOString(), completed_at: null,
+    };
+    setScanHistory(items => [item, ...items]);
+    setMessage(queued.entry_path ? "Inspecting the verified page…" : "Running passive site assessment…");
+    let result = await request("/api/scans/" + queued.id);
+    for (let i = 0; i < 12 && ["queued", "running"].includes(result.status); i++) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      result = await request("/api/scans/" + queued.id);
+    }
+    setScanHistory(items => items.map(row => row.id === queued.id
+      ? { ...row, status: result.status, completed_at: result.completed_at, summary: result.result?.summary }
+      : row));
+    if (result.status === "completed") { setScanResult(result.result); setMessage("Assessment completed."); }
+    else if (result.status === "cancelled") setMessage("Assessment cancelled.");
+    else if (result.status === "failed") setMessage(result.error || "Assessment failed. Try again later.");
+    else setMessage("Assessment is still processing. Check the assessment history for updates.");
   }
 
-  async function verifyAndScan() {
-    setBusy(true); setMessage("");
+  async function assessTarget(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    setScanResult(null);
+    setLatestScanId(null);
     try {
-      await request("/api/targets/verify", { hostname });
-      const queued = await request("/api/scans", { hostname });
-      setLatestScanId(queued.id);
-      setMessage("Ownership verified. Running passive assessment…");
-      let result = await request("/api/scans/" + queued.id);
-      for (let i = 0; i < 12 && result.status !== "completed" && result.status !== "failed" && result.status !== "cancelled"; i++) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        result = await request("/api/scans/" + queued.id);
+      const { hostname, payload } = scanInput(target);
+      if (challenge) {
+        await request("/api/targets/verify", { hostname });
+      } else {
+        const verified: { hostname: string }[] = await request("/api/targets");
+        if (!verified.some(item => item.hostname === hostname)) {
+          setChallenge(await request("/api/targets/challenge", { hostname }));
+          setMessage("Publish the TXT record, then verify ownership and run the assessment.");
+          return;
+        }
       }
-      if (result.status === "completed") { setScanResult(result.result); setScanHistory(items => [{ id: queued.id, hostname, status: "completed", created_at: new Date().toISOString(), completed_at: new Date().toISOString(), summary: result.result.summary }, ...items.filter(item => item.id !== queued.id)]); setMessage("Assessment completed."); }
-      else if (result.status === "cancelled") setMessage("Assessment cancelled.");
-      else if (result.status === "failed") setMessage(result.error || "Assessment failed. Try again later.");
-      else setMessage("Assessment is still processing. Refresh the scan later.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Verification or scan failed."); }
-    finally { setBusy(false); }
+      setChallenge(null);
+      await queueAssessment(payload);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not start the assessment.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (authLoading) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><h1>Loading your workspace…</h1></div></main>;
@@ -199,7 +237,29 @@ export default function Home() {
           </div>
 
           <div className="workspace-grid">
-            <section className="panel scan-panel" id="new-scan"><div className="panel-heading"><div className="panel-icon cyan"><ScanSearch size={18}/></div><div><h3>New security assessment</h3><p>Verify your domain before running checks</p></div><span className="passive-tag">SAFE GET ONLY</span></div><label htmlFor="target">Website domain</label><div className="input-wrap"><Globe2 size={17}/><input id="target" value={hostname} onChange={e=>setHostname(e.target.value)} placeholder="https://yourwebsite.com"/><button onClick={createChallenge} disabled={busy||hostname.trim().length<3}>{busy?"Working…":"Verify domain"}</button></div><p className="helper">A DNS TXT record proves you control the domain. No exploit attempts are performed.</p>{challenge&&<div className="challenge"><strong>Publish this DNS TXT record</strong><div><small>Record name</small><code>{challenge.record_name}</code></div><div><small>Record value</small><code>{challenge.record_value}</code></div><button onClick={verifyAndScan} disabled={busy}>{busy?"Verifying…":"Verify ownership & run scan"} <ArrowUpRight size={15}/></button></div>}{message&&<p className="message">{message}</p>}</section>
+            <section className="panel scan-panel" id="new-scan">
+              <div className="panel-heading">
+                <div className="panel-icon cyan"><ScanSearch size={18}/></div>
+                <div><h3>Verified URL Inspector</h3><p>Inspect a public page on a verified domain</p></div>
+              </div>
+              <form onSubmit={assessTarget}>
+                <label htmlFor="target">Website URL or hostname</label>
+                <div className="input-wrap">
+                  <Globe2 size={17}/>
+                  <input id="target" required value={target} disabled={busy} maxLength={2309}
+                    onChange={event => { setTarget(event.target.value); setChallenge(null); setMessage(""); }}
+                    placeholder="https://example.com/docs"/>
+                  <button type="submit" disabled={busy || target.trim().length < 3}>{busy ? "Working…" : challenge ? "Verify and inspect" : "Start assessment"}</button>
+                </div>
+                <p className="helper">An HTTPS URL checks one page. A hostname starts a bounded site assessment. Use a public path without query parameters.</p>
+                {challenge && <div className="challenge">
+                  <strong>Publish this DNS TXT record</strong>
+                  <div><small>Record name</small><code>{challenge.record_name}</code></div>
+                  <div><small>Record value</small><code>{challenge.record_value}</code></div>
+                </div>}
+                {message && <p className="message" role="status">{message}</p>}
+              </form>
+            </section>
 
             <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Ask questions about web security and your scan evidence</p></div><span className="ai-status"><i/> {copilotConfigured===null?"CHECKING":copilotConfigured?"CONNECTED":"SETUP NEEDED"}</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Evidence-grounded security guidance</strong><p>The assistant explains findings and suggests defensive fixes. It cannot run scans or execute commands.</p></div></div><div className="suggestions"><button onClick={()=>askCopilot("Explain the most important web security headers and how to configure them.")} disabled={copilotBusy}>Explain important security headers <ArrowUpRight size={13}/></button><button onClick={()=>askCopilot("How should I prioritize and remediate the findings from my latest assessment?")} disabled={copilotBusy||!scanResult}>Prioritize my latest scan findings <ArrowUpRight size={13}/></button></div><form className="copilot-chat" onSubmit={e=>{e.preventDefault();askCopilot();}}><input value={copilotQuestion} onChange={e=>setCopilotQuestion(e.target.value)} placeholder="Ask a web security question…" maxLength={4000}/><button type="submit" disabled={copilotBusy||!copilotQuestion.trim()}>{copilotBusy?"Thinking…":"Ask AI"}</button></form>{copilotAnswer&&<div className="copilot-answer"><strong>Copilot response</strong><p>{copilotAnswer}</p></div>}{copilotConfigured===false&&<p className="helper">To activate AI, configure AI_API_KEY in the backend environment. Your key stays on the server.</p>}<div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>No autonomous actions</span></div></section>
           </div>
@@ -212,7 +272,7 @@ export default function Home() {
             <button type="button" className="text-action" onClick={() => setReportSource(null)}>New report draft <ArrowUpRight size={15}/></button>
           </section>
 
-          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><div className="heading-actions">{scanResult&&latestScanId&&<><a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.pdf"}>Download PDF <ArrowUpRight size={15}/></a><a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.json"}>Export JSON <ArrowUpRight size={15}/></a></>}{findings.length > 4 && <button className="text-action" type="button" aria-expanded={showAllFindings} onClick={()=>setShowAllFindings(!showAllFindings)}>{showAllFindings ? "Show fewer" : `View all ${findings.length}`}</button>}</div></div>{(scanResult?.crawl||scanResult?.api_inventory)&&<div className="scan-coverage">{scanResult?.crawl&&<><span><strong>{scanResult.crawl.pages_inspected}</strong> pages inspected</span><span><strong>{scanResult.crawl.forms_observed}</strong> forms observed</span><span><strong>{scanResult.crawl.password_forms_observed}</strong> password forms</span><span><strong>{scanResult.crawl.mixed_content_references}</strong> mixed-content refs</span>{scanResult.crawl.crawl_truncated&&<span className="coverage-note">Page limit reached</span>}</>}{scanResult?.api_inventory&&<><span><strong>{scanResult.api_inventory.operation_count}</strong> API operations inventoried</span><span><strong>{scanResult.api_inventory.security_scheme_names.length}</strong> declared auth schemes</span><span><strong>{scanResult.api_inventory.operations_without_declared_security_count}</strong> operations without declared security</span></>}</div>}<div className="findings-list">{(showAllFindings ? findings : findings.slice(0, 4)).map((finding: Finding, i: number) => (
+          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult ? scanResult.hostname + (scanResult.entry_path || "") : "Illustrative data — run an assessment to see real results"}</p></div><div className="heading-actions">{scanResult&&latestScanId&&<><a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.pdf"}>Download PDF <ArrowUpRight size={15}/></a><a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.json"}>Export JSON <ArrowUpRight size={15}/></a></>}{findings.length > 4 && <button className="text-action" type="button" aria-expanded={showAllFindings} onClick={()=>setShowAllFindings(!showAllFindings)}>{showAllFindings ? "Show fewer" : `View all ${findings.length}`}</button>}</div></div>{(scanResult?.crawl||scanResult?.api_inventory)&&<div className="scan-coverage">{scanResult?.crawl&&<><span><strong>{scanResult.crawl.pages_inspected}</strong> pages inspected</span><span><strong>{scanResult.crawl.forms_observed}</strong> forms observed</span><span><strong>{scanResult.crawl.password_forms_observed}</strong> password forms</span><span><strong>{scanResult.crawl.mixed_content_references}</strong> mixed-content refs</span>{scanResult.crawl.crawl_truncated&&<span className="coverage-note">Page limit reached</span>}</>}{scanResult?.api_inventory&&<><span><strong>{scanResult.api_inventory.operation_count}</strong> API operations inventoried</span><span><strong>{scanResult.api_inventory.security_scheme_names.length}</strong> declared auth schemes</span><span><strong>{scanResult.api_inventory.operations_without_declared_security_count}</strong> operations without declared security</span></>}</div>}<div className="findings-list">{(showAllFindings ? findings : findings.slice(0, 4)).map((finding: Finding, i: number) => (
               <details className="website-finding" key={finding.id || i}>
                 <summary className="finding">
                   <span className={"severity " + finding.severity.toLowerCase()}/>
@@ -226,7 +286,7 @@ export default function Home() {
                   {scanResult && (finding.evidence || finding.detail) && (
                     <button type="button" className="text-action" onClick={() => setReportSource({
                       title: finding.title || finding.name || "",
-                      asset: "https://" + scanResult.hostname,
+                      asset: "https://" + scanResult.hostname + (scanResult.entry_path || ""),
                       evidence: finding.evidence || finding.detail || "",
                       remediation: finding.remediation,
                     })}>Draft HackerOne report <ArrowUpRight size={15}/></button>
@@ -234,7 +294,7 @@ export default function Home() {
                 </div>
               </details>
             ))}</div></section>
-          {scanHistory.length>0&&<section className="panel history-panel"><div className="panel-heading"><div className="panel-icon cyan"><Clock3 size={18}/></div><div><h3>Assessment history</h3><p>Your saved scans, visible only to your account</p></div><span className="updated">{scanHistory.length} recent</span></div><div className="history-list">{scanHistory.slice(0,8).map(item=><button className="history-row" key={item.id} onClick={async()=>{setLatestScanId(item.id);try{const detail=await request("/api/scans/"+item.id);if(detail.result)setScanResult(detail.result);setMessage("Loaded saved assessment.");}catch(error){setMessage(error instanceof Error?error.message:"Could not load assessment.");}}}><span className="history-domain">{item.hostname}</span><span className={"history-status "+item.status}>{item.status}</span><span className="history-date">{item.created_at?new Date(item.created_at).toLocaleString():"—"}</span><ArrowUpRight size={14}/></button>)}</div></section>}
+          {scanHistory.length>0&&<section className="panel history-panel"><div className="panel-heading"><div className="panel-icon cyan"><Clock3 size={18}/></div><div><h3>Assessment history</h3><p>Your saved scans, visible only to your account</p></div><span className="updated">{scanHistory.length} recent</span></div><div className="history-list">{scanHistory.slice(0,8).map(item=><button className="history-row" key={item.id} onClick={async()=>{setLatestScanId(item.id);try{const detail=await request("/api/scans/"+item.id);setScanResult(detail.result || null);setScanHistory(rows=>rows.map(row=>row.id===item.id?{...row,status:detail.status,completed_at:detail.completed_at,summary:detail.result?.summary}:row));setMessage(detail.result?"Loaded saved assessment.":`Assessment status: ${detail.status}.`);}catch(error){setMessage(error instanceof Error?error.message:"Could not load assessment.");}}}><span className="history-domain">{item.hostname}{item.entry_path}</span><span className={"history-status "+item.status}>{item.status}</span><span className="history-date">{item.created_at?new Date(item.created_at).toLocaleString():"—"}</span><ArrowUpRight size={14}/></button>)}</div></section>}
           {auditEvents.length>0&&<section className="panel history-panel"><div className="panel-heading"><div className="panel-icon cyan"><LockKeyhole size={18}/></div><div><h3>Security activity</h3><p>Recent account and assessment events</p></div><span className="updated">{auditEvents.length} events</span></div><div className="history-list">{auditEvents.slice(0,6).map(item=><div className="history-row audit-row" key={item.id}><span className="history-domain">{item.event_type.replaceAll("."," · ")}</span><span className="history-date">{item.created_at?new Date(item.created_at).toLocaleString():"—"}</span></div>)}</div></section>}
           <footer><span>ETHICAL HACKING AI <b>•</b> DEFENSIVE SECURITY PLATFORM</span><span><ShieldCheck size={13}/> Built for responsible security testing</span></footer>
         </div>

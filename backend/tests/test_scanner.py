@@ -126,3 +126,23 @@ def test_protected_response_does_not_emit_new_configuration_findings():
     inspect_password_form(findings, "example.org", "/", {"method": "post", "action": "https://example.org:443/login"})
     inspect_password_form(findings, "example.org", "/", {"method": "dialog", "action": ""})
     assert findings == []
+
+
+def test_single_url_inspection_fetches_only_the_supplied_path(monkeypatch):
+    from app import scanner
+
+    requests = []
+
+    def fetch_page(hostname, path):
+        requests.append((hostname, path))
+        return 200, {"content-type": "text/html"}, b'<a href="/other-page">Other</a>', [], None
+
+    monkeypatch.setattr(scanner, "fetch_page", fetch_page)
+    report = scanner.run_passive_assessment("example.org", entry_path="/docs")
+    assert requests == [("example.org", "/docs")]
+    assert report["entry_path"] == "/docs"
+    assert report["crawl"]["pages_inspected"] == 1
+    assert report["crawl"]["page_limit"] == 1
+    assert report["crawl"]["crawl_truncated"] is False
+    assert report["api_inventory"] is None
+    assert any(finding["id"] == "HTML-FRAME-PROTECTION" for finding in report["findings"])

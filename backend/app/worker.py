@@ -112,10 +112,10 @@ def process_scan(scan_id: str) -> None:
                 resource_type="scan", resource_id=scan.id, details_json={"stage": "before_execution"}))
             db.commit()
             return
-        hostname = scan.hostname
+        hostname, entry_path = scan.hostname, scan.entry_path
 
     try:
-        result = run_passive_assessment(hostname)
+        result = run_passive_assessment(hostname, entry_path=entry_path)
     except Exception as exc:
         with SessionLocal() as db:
             scan = db.get(Scan, scan_id)

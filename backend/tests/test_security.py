@@ -17,3 +17,10 @@ def test_normalize_hostname_rejects_invalid_input(value):
 def test_private_ip_targets_are_blocked():
     with pytest.raises(ValueError, match="non-public"):
         resolve_public_addresses("127.0.0.1")
+
+
+def test_normalize_inspection_url_preserves_public_page_path():
+    from app.security import normalize_inspection_url
+
+    assert normalize_inspection_url("https://EXAMPLE.org:443/docs/café") == ("example.org", "/docs/caf%C3%A9")
+    assert normalize_inspection_url("https://example.org") == ("example.org", "/")

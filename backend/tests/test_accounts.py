@@ -10,7 +10,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-thirty-two-cha
 
 from app.db import Base, get_db
 from app.main import app
-from app.models import Scan, User
+from app.models import Scan, User, VerifiedDomain
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -134,3 +134,26 @@ def test_login_rate_limit_returns_retry_after(client):
     })
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) > 0
+
+
+def test_url_inspection_requires_verification_and_persists_page_path(client):
+    assert register(client, "url-owner@example.org").status_code == 201
+    url = {"url": "https://example.org/docs/getting-started"}
+    assert client.post("/api/scans", json=url).status_code == 403
+
+    with TestingSessionLocal() as db:
+        from sqlalchemy import select
+        user = db.scalar(select(User).where(User.email == "url-owner@example.org"))
+        db.add(VerifiedDomain(user_id=user.id, hostname="example.org"))
+        db.commit()
+
+    response = client.post("/api/scans", json=url)
+    assert response.status_code == 202
+    queued = response.json()
+    assert queued["hostname"] == "example.org"
+    assert queued["entry_path"] == "/docs/getting-started"
+    assert client.get("/api/scans/" + queued["id"]).json()["entry_path"] == queued["entry_path"]
+    assert client.get("/api/scans").json()[0]["entry_path"] == queued["entry_path"]
+    assert client.post("/api/scans", json={"hostname": "example.org"}).json()["entry_path"] is None
+    assert client.post("/api/scans", json={"url": "https://example.org/docs?query=fixture"}).status_code == 400
+    assert client.post("/api/scans", json={"url": "https://other.example.org/docs"}).status_code == 403
