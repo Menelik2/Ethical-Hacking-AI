@@ -86,3 +86,9 @@ The API uses database-backed fixed-window quotas shared across API instances: ac
 ## Scan queue and cancellation
 
 `POST /api/scans` stores a queued job; the separate worker claims it from PostgreSQL and updates its status to `running`, `completed`, `failed`, or `cancelled`. Use `POST /api/scans/{scan_id}/cancel` to cancel a queued job immediately or request cooperative cancellation of a running check. `GET /api/scans/{scan_id}` includes `attempt_count` and `cancel_requested`. The worker retries an unexpected execution exception once. A periodic lease-recovery pass requeues scans abandoned by a crashed worker and marks jobs failed after the retry budget is exhausted; the lease timeout defaults to 10 minutes (`WORKER_STALE_CLAIM_SECONDS`). PostgreSQL is required for the multi-process Docker Compose queue; local SQLite remains intended for API/test development unless a worker is deliberately run against the same database file.
+
+## Project Scanner
+
+Open `/project-scan` from the web client to scan a local project folder or a selection of files. The scanner reports heuristic findings with file locations and remediation guidance. Source contents stay in the browser, and reports omit matched values. Use the results filter to review findings and export a JSON report.
+
+Enable the optional OSV lookup to check npm lockfiles and exact pins in Python requirements files. The browser sends package names and versions to OSV and reports advisory IDs and lookup coverage. Local checks work without the FastAPI service. The scanner examines up to 2,500 supported files of at most 2 MB each and checks up to 3,000 unique package versions per run.
