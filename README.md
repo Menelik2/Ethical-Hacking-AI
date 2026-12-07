@@ -1,6 +1,43 @@
 # Ethical Hacking AI
 
-A defensive web-security platform for learners and authorized security professionals. The current milestone provides a dark dashboard, a FastAPI service, DNS-based domain ownership verification, and bounded non-destructive web application assessment.
+Ethical Hacking AI is a defensive security workspace for developers, learners, and authorized security teams.
+
+| What you want to check | Where to start |
+| --- | --- |
+| A local project for risky source patterns and published dependency advisories | [Project Scanner](#project-scanner) |
+| A website you control for TLS, response headers, cookies, and other observable security indicators | [Verified website assessments](#verified-website-assessments) |
+
+## Project Scanner
+
+Use Node.js 20 (the version used in CI) and npm. From a checkout of this repository, start the frontend:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+1. Open [http://localhost:3000/project-scan](http://localhost:3000/project-scan), or choose **Open Project Scanner** on the dashboard sign-in page.
+2. Choose a project folder or individual files. Local checks run in your browser and require no account or backend.
+3. Optionally enable **Check published dependency advisories**, then select **Run scan**.
+4. Review findings by severity. Source findings include file and line locations with remediation guidance. Use **Export JSON** to save the report, or **Cancel scan** to stop and review partial results.
+
+### What it checks
+
+| Check | Coverage |
+| --- | --- |
+| Source and configuration | Private keys, possible hardcoded credentials and service tokens, disabled TLS verification, selected risky JavaScript and Python calls, and Python debug mode |
+| npm advisories | `package-lock.json` and `npm-shrinkwrap.json` |
+| pnpm advisories | `pnpm-lock.yaml` versions 5, 6, and 9 |
+| Python advisories | Exact version pins in `requirements*.txt` |
+
+Source contents stay in your browser, and reports omit matched credential values. If you enable advisory lookup, the browser sends package names, versions, and ecosystems to [OSV](https://osv.dev/). Reports include advisory IDs and lookup coverage.
+
+Each run examines up to 2,500 supported files, with limits of 2 MB per file and 100 MB total. Dependency lookup checks up to 3,000 unique package versions. Common dependency and build directories are skipped. Review coverage notes for skipped work or incomplete lookups. Source findings are heuristic and need manual review in context.
+
+## Verified website assessments
+
+Start the [backend services](#run-locally) and frontend, then open [http://localhost:3000](http://localhost:3000). Sign in, add a domain you control, and publish the DNS TXT challenge shown in the dashboard. Verify the domain to queue an assessment. Review coverage and findings in scan history when the worker finishes.
 
 ## Safety model
 
@@ -26,7 +63,7 @@ FastAPI application
 
 ## Repository layout
 
-- `frontend/` — Next.js App Router dashboard.
+- `frontend/` — Next.js App Router dashboard and browser-based Project Scanner.
 - `backend/app/` — FastAPI API, target verification, and passive scanner.
 - `backend/tests/` — policy and scanner tests.
 - `docs/ARCHITECTURE.md` — design decisions and roadmap.
@@ -44,7 +81,9 @@ For local PostgreSQL development, copy `backend/.env.example` to the repository 
 
 ## Run locally
 
-### Backend
+### Standalone API for development
+
+Use Docker Compose as described under [Accounts and database](#accounts-and-database) to run the API and scan worker together. To run the API separately for development:
 
 ```bash
 cd backend
@@ -70,27 +109,16 @@ This is an early development foundation, not production-ready. Accounts, DNS cha
 
 See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md).
 
-
 ## Migrations, audit trail and reports
 
 The API applies Alembic migrations at startup; Compose waits for the API health check before starting the worker. Legacy create-all databases receive any missing baseline tables, are stamped at the pre-queue migration baseline, and then receive the queue migration. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
 
-Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf` and `GET /api/scans/{scan_id}/report.json`. The endpoint verifies scan ownership and records report downloads. Reports include observed pages and coverage metadata. Findings are indicators, not proof of exploitability or absence of vulnerabilities. The crawler is intentionally bounded (12 pages by default, maximum 25) and does not test authenticated routes, business logic, authorization boundaries, or injection vulnerabilities. API security-spec observations are declarative only; they do not establish whether live API authorization is enforced.
-
+Completed website scans can be exported as PDF through `GET /api/scans/{scan_id}/report.pdf` or as JSON through `GET /api/scans/{scan_id}/report.json`. Both endpoints verify scan ownership and record report downloads. Reports include observed pages and coverage metadata. Findings are indicators, not proof of exploitability or absence of vulnerabilities. The crawler is intentionally bounded (12 pages by default, maximum 25) and does not test authenticated routes, business logic, authorization boundaries, or injection vulnerabilities. API security-spec observations are declarative only; they do not establish whether live API authorization is enforced.
 
 ## API request limits
 
 The API uses database-backed fixed-window quotas shared across API instances: account registration (5 per source IP/hour), login (8 per source IP and normalized email/15 minutes), domain challenges (10/account/hour), scans (10/account/hour), and AI Copilot requests (30/account/hour). Exceeded quotas return HTTP 429 with a `Retry-After` header. The rate-limit keys are HMACed with the server JWT secret; the raw email/IP combination is not stored in the rate-limit table.
 
-
 ## Scan queue and cancellation
 
 `POST /api/scans` stores a queued job; the separate worker claims it from PostgreSQL and updates its status to `running`, `completed`, `failed`, or `cancelled`. Use `POST /api/scans/{scan_id}/cancel` to cancel a queued job immediately or request cooperative cancellation of a running check. `GET /api/scans/{scan_id}` includes `attempt_count` and `cancel_requested`. The worker retries an unexpected execution exception once. A periodic lease-recovery pass requeues scans abandoned by a crashed worker and marks jobs failed after the retry budget is exhausted; the lease timeout defaults to 10 minutes (`WORKER_STALE_CLAIM_SECONDS`). PostgreSQL is required for the multi-process Docker Compose queue; local SQLite remains intended for API/test development unless a worker is deliberately run against the same database file.
-
-## Project Scanner
-
-Open `/project-scan` from the web client to scan a local project folder or a selection of files. The scanner reports heuristic findings with file locations and remediation guidance. Source contents stay in the browser, and reports omit matched values. Use the results filter to review findings and export a JSON report.
-
-Enable the optional OSV lookup to check npm lockfiles and shrinkwrap files, pnpm lockfiles (versions 5, 6, and 9), and exact pins in Python requirements files. The browser sends package names and versions to OSV and reports advisory IDs and lookup coverage. Local checks work without the FastAPI service. The scanner examines up to 2,500 supported files of at most 2 MB each, with a 100 MB total source limit, and checks up to 3,000 unique package versions per run.
-
-You can cancel a scan and export the partial results. Coverage notes identify scan limits and incomplete advisory lookups.
