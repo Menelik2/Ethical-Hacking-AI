@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import json
 import os
 import socket
 import ssl
@@ -182,6 +183,25 @@ def add_finding(findings: list[dict], finding_id: str, title: str, severity: str
     })
 
 
+def inspect_openapi_document(document: dict, hostname: str) -> dict | None:
+    """Extract passive API inventory and security-declaration indicators."""
+    if not isinstance(document, dict) or not (isinstance(document.get('openapi'), str) or isinstance(document.get('swagger'), str)):
+        return None
+    paths = document.get('paths') if isinstance(document.get('paths'), dict) else {}
+    methods = {'get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace'}
+    operations = [(path, method, operation) for path, item in paths.items() if isinstance(item, dict) for method, operation in item.items() if method.lower() in methods and isinstance(operation, dict)]
+    schemes = document.get('components', {}).get('securitySchemes', {})
+    if not isinstance(schemes, dict): schemes = {}
+    if isinstance(document.get('securityDefinitions'), dict): schemes = {**schemes, **document['securityDefinitions']}
+    global_security = document.get('security')
+    no_security = [{'path': path[:300], 'method': method.upper()} for path, method, operation in operations if not operation.get('security', global_security)]
+    servers = [server['url'][:300] for server in document.get('servers', []) if isinstance(server, dict) and isinstance(server.get('url'), str)]
+    external_servers = []
+    for server_url in servers:
+        parsed = urlsplit(urljoin(f'https://{hostname}/', server_url))
+        if parsed.scheme != 'https' or parsed.hostname != hostname: external_servers.append(server_url)
+    return {'version': str(document.get('openapi') or document.get('swagger'))[:40], 'path_count': len(paths), 'operation_count': len(operations), 'security_scheme_names': sorted(str(name)[:100] for name in schemes)[:30], 'operations_without_declared_security': no_security[:100], 'operations_without_declared_security_count': len(no_security), 'servers': servers[:20], 'external_or_non_https_servers': external_servers[:20]}
+
 def run_passive_assessment(hostname: str) -> dict:
     findings: list[dict] = []
     addresses: list[str] = []
@@ -274,6 +294,33 @@ def run_passive_assessment(hostname: str) -> dict:
             add_finding(findings, f"PAGE-CONNECTION-{len(visited)}", "Could not inspect an in-scope page", "Info",
                         f"Path {path}: {type(exc).__name__}.", "Review availability and repeat the assessment if appropriate.")
 
+    api_inventory = None
+    api_spec_path = None
+    for candidate in ('/openapi.json', '/api/openapi.json', '/swagger.json'):
+        if time.monotonic() - started >= MAX_SCAN_SECONDS: break
+        try:
+            spec_status, spec_headers, spec_body, _, _ = fetch_page(hostname, candidate)
+            if spec_status == 200 and 'json' in spec_headers.get('content-type', '').lower():
+                parsed = json.loads(spec_body.decode('utf-8', errors='replace'))
+                api_inventory = inspect_openapi_document(parsed, hostname)
+                if api_inventory:
+                    api_spec_path = candidate
+                    break
+        except (OSError, ssl.SSLError, TimeoutError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+            continue
+    if api_inventory:
+        add_finding(findings, 'API-SPEC-DISCOVERED', 'OpenAPI or Swagger specification discovered', 'Info',
+                    f"Found an API specification at {api_spec_path}: {api_inventory['path_count']} paths and {api_inventory['operation_count']} operations. No API operations were invoked.",
+                    'Review the published API specification and ensure it exposes only intended documentation and routes.')
+        if api_inventory['operations_without_declared_security_count']:
+            add_finding(findings, 'API-SECURITY-UNDECLARED', 'API operations lack declared security requirements', 'Info',
+                        f"{api_inventory['operations_without_declared_security_count']} documented operation(s) have no effective OpenAPI security declaration. This does not prove the live endpoints are unauthenticated.",
+                        'Review each operation and document its intended authentication requirement. Verify enforcement separately with authorized test accounts.')
+        if api_inventory['external_or_non_https_servers']:
+            add_finding(findings, 'API-SERVER-URL', 'API specification advertises external or non-HTTPS servers', 'Medium',
+                        '; '.join(api_inventory['external_or_non_https_servers']),
+                        'Use HTTPS server URLs and ensure every advertised API host is trusted and intentionally in scope.')
+
     if not first_headers:
         add_finding(findings, "HTTPS-CONNECTION-FAILED", "Could not complete a verified HTTPS check", "High",
                     "The initial HTTPS endpoint could not be inspected.", "Check HTTPS availability, certificate validity, and server connectivity.")
@@ -307,6 +354,8 @@ def run_passive_assessment(hostname: str) -> dict:
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "tls": tls,
         "pages": pages,
+        "api_inventory": api_inventory,
+        "api_spec_path": api_spec_path,
         "crawl": {
             "pages_inspected": len(pages),
             "page_limit": MAX_PAGES,
@@ -323,5 +372,5 @@ def run_passive_assessment(hostname: str) -> dict:
             "medium": sum(f["severity"] == "Medium" for f in findings),
             "low": sum(f["severity"] == "Low" for f in findings),
         },
-        "scope": "Non-destructive HTTPS assessment with bounded same-origin GET crawling, TLS metadata, security headers, cookie attributes, CORS observation, CSP directives, and mixed-content references. No form submissions, authentication attempts, exploit payloads, or state-changing requests.",
+        "scope": "Non-destructive HTTPS assessment with bounded same-origin GET crawling, TLS metadata, security headers, cookie attributes, CORS observation, CSP directives, mixed-content references, and passive OpenAPI/Swagger specification discovery. API operations are inventoried but never invoked. No form submissions, authentication attempts, exploit payloads, or state-changing requests.",
     }
