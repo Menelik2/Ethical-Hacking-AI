@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import Request
@@ -29,7 +29,7 @@ load_dotenv()
 
 from .ai import ask_copilot
 from .auth import create_access_token, get_current_user, hash_password, verify_password, validate_auth_config
-from .db import SessionLocal, get_db, init_db
+from .db import get_db, init_db
 from .models import AuditEvent, DomainChallenge, RateLimitBucket, Scan, User, VerifiedDomain, now_utc
 from .scanner import run_passive_assessment
 from .security import issue_challenge, normalize_hostname, resolve_public_addresses, verify_dns_challenge
@@ -126,26 +126,6 @@ def public_user(user: User) -> dict:
         "workspace_mode": user.workspace_mode,
         "created_at": user.created_at.isoformat() if user.created_at else None,
     }
-
-
-def execute_scan(scan_id: str, hostname: str) -> None:
-    # Background work opens its own DB session; request sessions are never shared.
-    with SessionLocal() as db:
-        scan = db.get(Scan, scan_id)
-        if scan is None:
-            return
-        try:
-            result = run_passive_assessment(hostname)
-            scan.status = "completed"
-            scan.result_json = result
-            scan.completed_at = now_utc()
-            record_audit(db, scan.user_id, "scan.completed", "scan", scan_id, {"finding_count": len(result.get("findings", []))})
-        except Exception as exc:
-            scan.status = "failed"
-            scan.error = type(exc).__name__
-            scan.completed_at = now_utc()
-            record_audit(db, scan.user_id, "scan.failed", "scan", scan_id, {"error_type": type(exc).__name__})
-        db.commit()
 
 
 @app.on_event("startup")
@@ -325,7 +305,6 @@ def verify_target(payload: TargetRequest, user: User = Depends(get_current_user)
 @app.post("/api/scans", status_code=202)
 def start_scan(
     payload: ScanRequest,
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -344,7 +323,6 @@ def start_scan(
     db.add(Scan(id=scan_id, user_id=user.id, hostname=hostname, status="queued"))
     record_audit(db, user.id, "scan.queued", "scan", scan_id, {"hostname": hostname})
     db.commit()
-    background_tasks.add_task(execute_scan, scan_id, hostname)
     return {"id": scan_id, "hostname": hostname, "status": "queued"}
 
 
@@ -355,6 +333,8 @@ def list_scans(user: User = Depends(get_current_user), db: Session = Depends(get
         "id": row.id,
         "hostname": row.hostname,
         "status": row.status,
+        "attempt_count": row.attempt_count,
+        "cancel_requested": row.cancel_requested,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "completed_at": row.completed_at.isoformat() if row.completed_at else None,
         "summary": row.result_json.get("summary") if row.result_json else None,
@@ -370,11 +350,31 @@ def get_scan(scan_id: str, user: User = Depends(get_current_user), db: Session =
         "id": scan.id,
         "hostname": scan.hostname,
         "status": scan.status,
+        "attempt_count": scan.attempt_count,
+        "cancel_requested": scan.cancel_requested,
         "result": scan.result_json,
         "error": scan.error,
         "created_at": scan.created_at.isoformat() if scan.created_at else None,
         "completed_at": scan.completed_at.isoformat() if scan.completed_at else None,
     }
+
+@app.post("/api/scans/{scan_id}/cancel")
+def cancel_scan(scan_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    scan = db.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == user.id))
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    if scan.status in {"completed", "failed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="This scan is already finished.")
+    if scan.status == "queued":
+        scan.status = "cancelled"
+        scan.completed_at = now_utc()
+        event_type = "scan.cancelled"
+    else:
+        scan.cancel_requested = True
+        event_type = "scan.cancellation_requested"
+    record_audit(db, user.id, event_type, "scan", scan_id)
+    db.commit()
+    return {"id": scan.id, "status": scan.status, "cancel_requested": scan.cancel_requested}
 
 @app.get("/api/audit/me")
 def list_my_audit_events(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
