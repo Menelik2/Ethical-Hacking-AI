@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select, update
 
-from .db import SessionLocal, init_db
+from .db import SessionLocal
 from .models import AuditEvent, Scan, now_utc
 from .scanner import run_passive_assessment
 
@@ -105,7 +105,6 @@ def process_scan(scan_id: str) -> None:
 
 
 def run_forever() -> None:
-    init_db()
     while True:
         scan_id = claim_next_scan()
         if scan_id is None:
