@@ -68,3 +68,10 @@ Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local` if need
 This is an early development foundation, not production-ready. Accounts, DNS challenges, verified domains, and scan history are persisted; PostgreSQL is supported. The initial worker still runs as an in-process FastAPI background task. Before public deployment, add Alembic migrations, rate limiting, password recovery, CSRF/origin enforcement, audit logging, durable queue workers, isolated egress controls, backups, and monitoring. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
 
 See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md).
+
+
+## Migrations, audit trail and reports
+
+The API applies Alembic migrations at startup. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
+
+Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf`. The endpoint verifies scan ownership and records report downloads. Reports summarize only the passive checks performed; they are not a guarantee that an application is vulnerability-free.
