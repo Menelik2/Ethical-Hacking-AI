@@ -123,6 +123,7 @@ def process_scan(scan_id: str) -> None:
                 return
             if scan.cancel_requested:
                 scan.status = "cancelled"
+                scan.completed_at = now_utc()
                 event = "scan.cancelled"
             elif scan.attempt_count < MAX_ATTEMPTS:
                 scan.status = "queued"
