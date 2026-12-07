@@ -1,9 +1,11 @@
+from datetime import timedelta
+
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db import Base
-from app.models import AuditEvent, Scan, User
+from app.models import AuditEvent, Scan, User, now_utc
 from app import worker
 
 
@@ -84,3 +86,47 @@ def test_worker_honors_cancellation_after_bounded_check(monkeypatch):
         scan = db.get(Scan, "worker-scan-id")
         assert scan.status == "cancelled"
         assert scan.result_json is None
+
+
+
+def test_recovery_requeues_expired_worker_lease(monkeypatch):
+    factory = make_session_factory()
+    seed_scan(factory)
+    with factory() as db:
+        scan = db.get(Scan, "worker-scan-id")
+        scan.status = "running"
+        scan.worker_id = "dead-worker"
+        scan.claimed_at = now_utc() - timedelta(hours=1)
+        scan.attempt_count = 1
+        db.commit()
+    monkeypatch.setattr(worker, "SessionLocal", factory)
+    monkeypatch.setattr(worker, "STALE_CLAIM_SECONDS", 60)
+
+    assert worker.recover_stale_scans() == 1
+    with factory() as db:
+        scan = db.get(Scan, "worker-scan-id")
+        assert scan.status == "queued"
+        assert scan.worker_id is None
+        assert scan.claimed_at is None
+        assert db.scalar(select(AuditEvent.event_type)) == "scan.worker_lease_expired"
+
+
+def test_recovery_fails_scan_after_attempt_limit(monkeypatch):
+    factory = make_session_factory()
+    seed_scan(factory)
+    with factory() as db:
+        scan = db.get(Scan, "worker-scan-id")
+        scan.status = "running"
+        scan.worker_id = "dead-worker"
+        scan.claimed_at = now_utc() - timedelta(hours=1)
+        scan.attempt_count = worker.MAX_ATTEMPTS
+        db.commit()
+    monkeypatch.setattr(worker, "SessionLocal", factory)
+    monkeypatch.setattr(worker, "STALE_CLAIM_SECONDS", 60)
+
+    assert worker.recover_stale_scans() == 1
+    with factory() as db:
+        scan = db.get(Scan, "worker-scan-id")
+        assert scan.status == "failed"
+        assert scan.error == "Worker lease expired"
+        assert scan.completed_at is not None
