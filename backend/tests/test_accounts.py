@@ -88,3 +88,33 @@ def test_unapproved_browser_origin_is_rejected(client):
         headers={"Origin": "https://attacker.invalid"},
     )
     assert response.status_code == 403
+
+
+def test_registration_is_audited_for_owner(client):
+    response = register(client, "audit@example.org")
+    assert response.status_code == 201
+    events = client.get("/api/audit/me")
+    assert events.status_code == 200
+    assert any(item["event_type"] == "account.registered" for item in events.json())
+
+
+def test_pdf_report_is_only_available_to_scan_owner(client):
+    register(client, "report-owner@example.org")
+    with TestingSessionLocal() as db:
+        owner = db.query(User).filter_by(email="report-owner@example.org").one()
+        db.add(Scan(
+            id="report-scan-id",
+            user_id=owner.id,
+            hostname="example.org",
+            status="completed",
+            result_json={
+                "summary": {"total": 1, "critical": 0, "high": 1, "medium": 0, "low": 0},
+                "findings": [{"title": "Missing CSP", "severity": "High", "evidence": "Header absent", "remediation": "Add CSP"}],
+            },
+        ))
+        db.commit()
+    report = client.get("/api/scans/report-scan-id/report.pdf")
+    assert report.status_code == 200
+    assert report.headers["content-type"] == "application/pdf"
+    assert report.content.startswith(b"%PDF")
+    assert any(item["event_type"] == "report.downloaded" for item in client.get("/api/audit/me").json())
