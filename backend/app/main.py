@@ -463,7 +463,26 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
             ("PADDING", (0, 0), (-1, -1), 7),
         ]))
         story.extend([coverage_table, Spacer(1, 14)])
-    story.append(Paragraph("Findings", styles["Heading2"]))
+    api = result.get('api_inventory')
+    if api:
+        story.append(Paragraph('API inventory', styles['Heading2']))
+        api_rows = [['Metric', 'Value'],
+            ['Specification', str(result.get('api_spec_path', 'discovered'))],
+            ['Specification version', str(api.get('version', 'unknown'))],
+            ['Documented paths', str(api.get('path_count', 0))],
+            ['Documented operations', str(api.get('operation_count', 0))],
+            ['Declared security schemes', ', '.join(api.get('security_scheme_names', [])) or 'None'],
+            ['Operations without declared security', str(api.get('operations_without_declared_security_count', 0))],
+            ['External/non-HTTPS servers', ', '.join(api.get('external_or_non_https_servers', [])) or 'None']]
+        api_table = Table(api_rows, hAlign='LEFT')
+        api_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#183344')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#aab7c4')),
+            ('PADDING', (0, 0), (-1, -1), 7),
+        ]))
+        story.extend([api_table, Spacer(1, 14)])
+    story.append(Paragraph('Findings', styles['Heading2']))
     for finding in result.get("findings", [])[:100]:
         story.append(Paragraph(str(finding.get("title", "Finding"))[:300], styles["Heading3"]))
         story.append(Paragraph(f"Severity: {xml_escape(str(finding.get('severity', 'Unknown'))[:30])}", styles["Normal"]))
