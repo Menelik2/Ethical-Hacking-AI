@@ -20,7 +20,7 @@ No exploitation, payload injection, password attacks, credential stuffing, steal
 - Deploy only behind HTTPS, set COOKIE_SECURE=true, restrict CORS_ORIGINS to the exact frontend origin, and add CSRF/origin protections at the reverse proxy before production.
 - Store secrets in a managed secret store; never commit API keys.
 - Persistent per-account audit events now cover account sessions, domain verification, Copilot requests, scan lifecycle, and report downloads. Database-backed quotas currently limit registration, login, domain challenges, scans, and Copilot requests. Add centralized alerting, retention policy, abuse monitoring, and incident response before public launch.
-- Run workers in isolated containers with deny-by-default egress.
+- The Compose worker runs separately from the API, with a read-only root filesystem, dropped Linux capabilities, and no-new-privileges. This is baseline container hardening, not a substitute for deny-by-default egress rules or a stronger sandbox. Configure network policy so the worker can reach only public HTTPS destinations after validation.
 - Use PostgreSQL migrations and encrypted backups.
 - Perform independent security review before public launch.
 
