@@ -51,6 +51,10 @@ class Scan(Base):
     error: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    worker_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(default=False, nullable=False)
     user: Mapped[User] = relationship(back_populates="scans")
 
 
