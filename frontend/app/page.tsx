@@ -146,12 +146,14 @@ export default function Home() {
       setLatestScanId(queued.id);
       setMessage("Ownership verified. Running passive assessment…");
       let result = await request("/api/scans/" + queued.id);
-      for (let i = 0; i < 12 && result.status !== "completed" && result.status !== "failed"; i++) {
+      for (let i = 0; i < 12 && result.status !== "completed" && result.status !== "failed" && result.status !== "cancelled"; i++) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         result = await request("/api/scans/" + queued.id);
       }
       if (result.status === "completed") { setScanResult(result.result); setScanHistory(items => [{ id: queued.id, hostname, status: "completed", created_at: new Date().toISOString(), completed_at: new Date().toISOString(), summary: result.result.summary }, ...items.filter(item => item.id !== queued.id)]); setMessage("Assessment completed."); }
-      else setMessage(result.error || "Assessment is still processing. Refresh the scan later.");
+      else if (result.status === "cancelled") setMessage("Assessment cancelled.");
+      else if (result.status === "failed") setMessage(result.error || "Assessment failed. Try again later.");
+      else setMessage("Assessment is still processing. Refresh the scan later.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Verification or scan failed."); }
     finally { setBusy(false); }
   }
