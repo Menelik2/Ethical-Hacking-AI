@@ -31,7 +31,12 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
     proxy = urlsplit(proxy_value)
     if proxy.scheme != "http" or not proxy.hostname or proxy.username or proxy.password:
         raise OSError("HTTPS_PROXY must be an unauthenticated HTTP proxy URL.")
-    proxy_port = proxy.port or 3128
+    try:
+        proxy_port = proxy.port or 3128
+    except ValueError as exc:
+        raise OSError("HTTPS_PROXY contains an invalid port.") from exc
+    if proxy.path not in {"", "/"} or proxy.query or proxy.fragment:
+        raise OSError("HTTPS_PROXY must not contain a path, query, or fragment.")
     raw = socket.create_connection((proxy.hostname, proxy_port), timeout=5)
     try:
         raw.sendall(
@@ -60,7 +65,11 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
         if not pinned_ip:
             raise OSError("Egress proxy did not confirm its pinned destination.")
         import ipaddress
-        if not ipaddress.ip_address(pinned_ip).is_global:
+        try:
+            is_public = ipaddress.ip_address(pinned_ip).is_global
+        except ValueError as exc:
+            raise OSError("Egress proxy returned an invalid destination IP.") from exc
+        if not is_public:
             raise OSError("Egress proxy returned a non-public destination.")
         raw.settimeout(5)
         return raw, [pinned_ip]
