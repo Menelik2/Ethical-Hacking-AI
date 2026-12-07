@@ -119,12 +119,22 @@ def build_http_request(hostname: str, path: str = "/") -> bytes:
     return request.encode("ascii")
 
 
-def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, list[str]]:
+def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, list[str], dict | None]:
     context = ssl.create_default_context()
     raw, addresses = open_target_socket(hostname)
     with raw:
         raw.settimeout(5)
         with context.wrap_socket(raw, server_hostname=hostname) as connection:
+            cert = connection.getpeercert()
+            expires = cert.get("notAfter")
+            expiry = ssl.cert_time_to_seconds(expires) if expires else None
+            days_left = int((expiry - datetime.now(timezone.utc).timestamp()) / 86400) if expiry else None
+            tls_info = {
+                "protocol": connection.version(),
+                "cipher": connection.cipher()[0] if connection.cipher() else None,
+                "certificate_expires": expires,
+                "certificate_days_remaining": days_left,
+            }
             connection.sendall(build_http_request(hostname, path))
             response = http.client.HTTPResponse(connection)
             response.begin()
@@ -135,7 +145,7 @@ def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, li
                 headers["set-cookie"] = "\n".join(cookies)
             status = response.status
             body = response.read(MAX_BODY_BYTES + 1)
-    return status, headers, body[:MAX_BODY_BYTES], addresses
+    return status, headers, body[:MAX_BODY_BYTES], addresses, tls_info
 
 
 def same_origin_crawl_path(hostname: str, current_path: str, href: str) -> str | None:
@@ -192,26 +202,13 @@ def run_passive_assessment(hostname: str) -> dict:
             continue
         visited.add(path)
         try:
-            status, headers, body, resolved = fetch_page(hostname, path)
+            status, headers, body, resolved, page_tls = fetch_page(hostname, path)
             if not addresses:
                 addresses = resolved
             if first_status is None:
                 first_status, first_headers = status, headers
-                cert_context = ssl.create_default_context()
-                # Certificate metadata is captured from the same verified TLS endpoint.
-                raw, _ = open_target_socket(hostname)
-                with raw:
-                    with cert_context.wrap_socket(raw, server_hostname=hostname) as tls_socket:
-                        cert = tls_socket.getpeercert()
-                        expires = cert.get("notAfter")
-                        expiry = ssl.cert_time_to_seconds(expires) if expires else None
-                        days_left = int((expiry - datetime.now(timezone.utc).timestamp()) / 86400) if expiry else None
-                        tls = {
-                            "protocol": tls_socket.version(),
-                            "cipher": tls_socket.cipher()[0] if tls_socket.cipher() else None,
-                            "certificate_expires": expires,
-                            "certificate_days_remaining": days_left,
-                        }
+                tls = page_tls
+                days_left = tls.get("certificate_days_remaining") if tls else None
                 if days_left is not None and days_left < 14:
                     add_finding(findings, "TLS-CERT-EXPIRING", "TLS certificate expires soon", "Medium",
                                 f"Certificate has {days_left} days remaining.",
