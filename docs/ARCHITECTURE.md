@@ -44,7 +44,7 @@ Email/password registration, Argon2 password hashes, 12-hour JWT sessions in Htt
 PostgreSQL-backed queue, separate restricted Compose worker, atomic job claiming, attempt tracking, and cancellation endpoint. Remaining work: host-level firewalling of the proxy egress, stronger sandboxing, hard process deadlines, and live status streaming.
 
 ### M4 — AI security copilot (foundation implemented)
-Provider-configurable chat-completions adapter, evidence-bounded context, defensive system policy, dashboard chat UI, and configuration documentation. Production still requires user authentication, usage quotas, provider cost controls, and evaluation of model outputs.
+Provider-configurable chat-completions adapter, evidence- and coverage-bounded context, defensive system policy, dashboard chat UI, and configuration documentation. Production still requires user authentication, usage quotas, provider cost controls, and evaluation of model outputs.
 
 ### M5 — Reporting and integrations
 PDF and JSON reports are implemented. Next: scheduled assessments, notifications, CI integration, authenticated testing with explicit test accounts, and deeper controlled test modules.
