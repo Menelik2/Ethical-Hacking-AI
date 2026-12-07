@@ -21,7 +21,9 @@ No exploitation, payload injection, password attacks, credential stuffing, steal
 - Store secrets in a managed secret store; never commit API keys.
 - Persistent per-account audit events now cover account sessions, domain verification, Copilot requests, scan lifecycle, and report downloads. Database-backed quotas currently limit registration, login, domain challenges, scans, and Copilot requests. Add centralized alerting, retention policy, abuse monitoring, and incident response before public launch.
 - The Compose worker runs separately from the API, with a read-only root filesystem, dropped Linux capabilities, no-new-privileges, and CPU/memory/process limits. This is baseline container hardening, not a substitute for deny-by-default egress rules or a stronger sandbox.
-- The scanner validates every resolved address as globally routable, pins the HTTPS connection to a validated IP, uses port 443, does not follow redirects, and uses bounded socket timeouts. These are application-level controls; deploy a host/network firewall or dedicated egress proxy to prevent a compromised worker from opening other outbound connections.
+- The worker is attached only to an internal Docker network and has no direct external route. Its only outbound path is the separate egress proxy.
+- The proxy accepts only HTTP CONNECT to port 443, resolves the destination, rejects the hostname if any DNS answer is non-global, and pins the upstream TCP connection to one validated public IP. The worker verifies the proxy's returned pinned IP before starting TLS.
+- The proxy remains an egress-capable service; production operators should additionally restrict its host/network egress to public TCP/443 and DNS. Container network segmentation does not replace host firewall policy.
 - Use PostgreSQL migrations and encrypted backups.
 - Perform independent security review before public launch.
 
