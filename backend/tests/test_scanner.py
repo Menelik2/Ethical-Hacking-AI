@@ -66,7 +66,7 @@ def test_openapi_inventory_flags_non_https_or_external_server_urls():
     }, 'example.org')
     assert result is not None
     assert result['operation_count'] == 1
-    assert result['external_or_non_https_servers'] == []  # Swagger 2.0 has no OpenAPI 3 servers array.
+    assert result['external_or_non_https_servers'] == ['http://api.example.net/v1']
 
 
 def test_openapi_inventory_ignores_non_spec_json():
