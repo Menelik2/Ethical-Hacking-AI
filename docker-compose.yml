@@ -31,5 +31,24 @@ services:
       - "8000:8000"
     restart: unless-stopped
 
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://ehai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your root .env file}@database:5432/ethical_hacking_ai
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your environment}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-2}
+    depends_on:
+      database:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
 volumes:
   postgres_data:
