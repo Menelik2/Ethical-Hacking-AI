@@ -132,7 +132,7 @@ def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, li
             headers = {key.lower(): value for key, value in raw_headers}
             cookies = [value for key, value in raw_headers if key.lower() == "set-cookie"]
             if cookies:
-                headers["set-cookie"] = "\\n".join(cookies)
+                headers["set-cookie"] = "\n".join(cookies)
             status = response.status
             body = response.read(MAX_BODY_BYTES + 1)
     return status, headers, body[:MAX_BODY_BYTES], addresses
