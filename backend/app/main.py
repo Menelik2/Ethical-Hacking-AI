@@ -394,6 +394,27 @@ def list_my_audit_events(user: User = Depends(get_current_user), db: Session = D
     } for row in rows]
 
 
+
+@app.get("/api/scans/{scan_id}/report.json")
+def download_scan_json_report(scan_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    scan = db.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == user.id))
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    if scan.status != "completed" or not scan.result_json:
+        raise HTTPException(status_code=409, detail="A completed scan is required to create a report.")
+    record_audit(db, user.id, "report.json_downloaded", "scan", scan_id)
+    db.commit()
+    return JSONResponse(
+        content={
+            "scan_id": scan.id,
+            "hostname": scan.hostname,
+            "completed_at": scan.completed_at.isoformat() if scan.completed_at else None,
+            "assessment": scan.result_json,
+            "limitations": "Non-destructive assessment only. Findings require manual validation; this report is not proof that the target is vulnerability-free.",
+        },
+        headers={"Content-Disposition": f'attachment; filename="security-assessment-{scan_id}.json"'},
+    )
+
 @app.get("/api/scans/{scan_id}/report.pdf")
 def download_scan_report(scan_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     scan = db.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == user.id))
@@ -422,7 +443,27 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#aab7c4")),
         ("PADDING", (0, 0), (-1, -1), 7),
     ]))
-    story.extend([summary_table, Spacer(1, 14), Paragraph("Findings", styles["Heading2"])])
+    story.extend([summary_table, Spacer(1, 14)])
+    crawl = result.get("crawl") or {}
+    if crawl:
+        story.append(Paragraph("Coverage", styles["Heading2"]))
+        coverage_rows = [["Metric", "Value"]] + [
+            ["Pages inspected", str(crawl.get("pages_inspected", 0))],
+            ["Page limit", str(crawl.get("page_limit", 0))],
+            ["Forms observed (not submitted)", str(crawl.get("forms_observed", 0))],
+            ["Password forms observed", str(crawl.get("password_forms_observed", 0))],
+            ["Mixed-content references", str(crawl.get("mixed_content_references", 0))],
+            ["Crawl truncated", "Yes" if crawl.get("crawl_truncated") else "No"],
+        ]
+        coverage_table = Table(coverage_rows, hAlign="LEFT")
+        coverage_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183344")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#aab7c4")),
+            ("PADDING", (0, 0), (-1, -1), 7),
+        ]))
+        story.extend([coverage_table, Spacer(1, 14)])
+    story.append(Paragraph("Findings", styles["Heading2"]))
     for finding in result.get("findings", [])[:100]:
         story.append(Paragraph(str(finding.get("title", "Finding"))[:300], styles["Heading3"]))
         story.append(Paragraph(f"Severity: {xml_escape(str(finding.get('severity', 'Unknown'))[:30])}", styles["Normal"]))
@@ -430,7 +471,7 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
         story.append(Paragraph(f"Remediation: {xml_escape(str(finding.get('remediation', 'Review manually'))[:1000])}", styles["BodyText"]))
         story.append(Spacer(1, 8))
     story.append(Spacer(1, 10))
-    story.append(Paragraph("Scope: Passive HTTPS/TLS and response-header checks only. This report is not proof that the target is free of vulnerabilities.", styles["Italic"]))
+    story.append(Paragraph("Scope: " + xml_escape(str(result.get("scope", "Bounded non-destructive assessment."))[:1500]) + " This report is not proof that the target is free of vulnerabilities.", styles["Italic"]))
     document.build(story)
     buffer.seek(0)
     record_audit(db, user.id, "report.downloaded", "scan", scan_id)
