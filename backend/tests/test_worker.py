@@ -65,9 +65,17 @@ def test_worker_persists_result_and_audit_event(monkeypatch):
 
 def test_worker_honors_cancellation_after_bounded_check(monkeypatch):
     factory = make_session_factory()
-    seed_scan(factory, cancel_requested=True)
+    seed_scan(factory)
     monkeypatch.setattr(worker, "SessionLocal", factory)
-    monkeypatch.setattr(worker, "run_passive_assessment", lambda hostname: {"findings": []})
+
+    def assessment_finishes(hostname):
+        with factory() as db:
+            scan = db.get(Scan, "worker-scan-id")
+            scan.cancel_requested = True
+            db.commit()
+        return {"findings": []}
+
+    monkeypatch.setattr(worker, "run_passive_assessment", assessment_finishes)
 
     assert worker.claim_next_scan() == "worker-scan-id"
     worker.process_scan("worker-scan-id")
