@@ -17,6 +17,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from xml.sax.saxutils import escape as xml_escape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -135,6 +136,10 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     db.add(user)
     db.commit()
     db.refresh(user)
+    record_audit(db, user.id, "account.registered", "user", str(user.id))
+    db.commit()
+    record_audit(db, user.id, "account.login", "user", str(user.id))
+    db.commit()
     token = create_access_token(user.id)
     response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")
     return {"user": public_user(user)}
@@ -181,6 +186,8 @@ async def copilot_chat(
         if scan.status != "completed" or not scan.result_json:
             raise HTTPException(status_code=409, detail="That scan has no completed results yet.")
         scan_result = scan.result_json
+    record_audit(db, user.id, "copilot.requested", "scan", payload.scan_id, {"question_length": len(payload.question.strip())})
+    db.commit()
     try:
         answer = await ask_copilot(payload.question.strip(), scan_result)
         return {"answer": answer}
@@ -225,6 +232,8 @@ def create_target_challenge(payload: TargetRequest, user: User = Depends(get_cur
             expires_at=int(datetime.now(timezone.utc).timestamp()) + 600,
         ))
     db.commit()
+    record_audit(db, user.id, "domain.challenge_created", "domain", hostname)
+    db.commit()
     return {
         "hostname": hostname,
         "record_type": "TXT",
@@ -267,6 +276,7 @@ def verify_target(payload: TargetRequest, user: User = Depends(get_current_user)
     if verified is None:
         db.add(VerifiedDomain(user_id=user.id, hostname=hostname))
     db.delete(challenge_row)
+    record_audit(db, user.id, "domain.verified", "domain", hostname)
     db.commit()
     return {"hostname": hostname, "verified": True}
 
@@ -290,6 +300,7 @@ def start_scan(
         raise HTTPException(status_code=403, detail="Verify this domain under your account before scanning.")
     scan_id = str(uuid.uuid4())
     db.add(Scan(id=scan_id, user_id=user.id, hostname=hostname, status="queued"))
+    record_audit(db, user.id, "scan.queued", "scan", scan_id, {"hostname": hostname})
     db.commit()
     background_tasks.add_task(execute_scan, scan_id, hostname)
     return {"id": scan_id, "hostname": hostname, "status": "queued"}
@@ -355,7 +366,7 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
     styles = getSampleStyleSheet()
     story = [
         Paragraph("Ethical Hacking AI — Security Assessment", styles["Title"]),
-        Paragraph(f"Target: {scan.hostname}", styles["Heading2"]),
+        Paragraph(f"Target: {xml_escape(scan.hostname)}", styles["Heading2"]),
         Paragraph(f"Assessment date: {scan.completed_at.isoformat() if scan.completed_at else 'Unknown'}", styles["Normal"]),
         Spacer(1, 14),
         Paragraph("Executive summary", styles["Heading2"]),
@@ -372,9 +383,9 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
     story.extend([summary_table, Spacer(1, 14), Paragraph("Findings", styles["Heading2"])])
     for finding in result.get("findings", [])[:100]:
         story.append(Paragraph(str(finding.get("title", "Finding"))[:300], styles["Heading3"]))
-        story.append(Paragraph(f"Severity: {str(finding.get('severity', 'Unknown'))[:30]}", styles["Normal"]))
-        story.append(Paragraph(f"Evidence: {str(finding.get('evidence', 'Not provided'))[:1000]}", styles["BodyText"]))
-        story.append(Paragraph(f"Remediation: {str(finding.get('remediation', 'Review manually'))[:1000]}", styles["BodyText"]))
+        story.append(Paragraph(f"Severity: {xml_escape(str(finding.get('severity', 'Unknown'))[:30])}", styles["Normal"]))
+        story.append(Paragraph(f"Evidence: {xml_escape(str(finding.get('evidence', 'Not provided'))[:1000])}", styles["BodyText"]))
+        story.append(Paragraph(f"Remediation: {xml_escape(str(finding.get('remediation', 'Review manually'))[:1000])}", styles["BodyText"]))
         story.append(Spacer(1, 8))
     story.append(Spacer(1, 10))
     story.append(Paragraph("Scope: Passive HTTPS/TLS and response-header checks only. This report is not proof that the target is free of vulnerabilities.", styles["Italic"]))
