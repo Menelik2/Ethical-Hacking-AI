@@ -33,9 +33,11 @@ def init_db() -> None:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     if existing_tables and "alembic_version" not in existing_tables:
-        # Existing pre-migration installations are baselined; create_all adds
-        # newly introduced tables without rewriting existing user data.
-        command.stamp(config, "head")
+        # Legacy create-all databases already contain the pre-queue schema.
+        # Create any missing baseline tables, stamp that known baseline, then
+        # apply newer migrations so existing scan tables gain queue columns.
         Base.metadata.create_all(bind=engine)
+        command.stamp(config, "0002_rate_limit_buckets")
+        command.upgrade(config, "head")
     else:
         command.upgrade(config, "head")
