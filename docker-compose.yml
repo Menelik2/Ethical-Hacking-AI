@@ -43,10 +43,15 @@ services:
       DATABASE_URL: postgresql+psycopg://ehai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your root .env file}@database:5432/ethical_hacking_ai
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in your environment}
       WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-2}
+      WORKER_STALE_CLAIM_SECONDS: ${WORKER_STALE_CLAIM_SECONDS:-600}
     depends_on:
       api:
         condition: service_healthy
+    init: true
     read_only: true
+    mem_limit: 512m
+    cpus: 0.50
+    pids_limit: 128
     tmpfs:
       - /tmp
     cap_drop:
