@@ -196,6 +196,9 @@ def inspect_openapi_document(document: dict, hostname: str) -> dict | None:
     global_security = document.get('security')
     no_security = [{'path': path[:300], 'method': method.upper()} for path, method, operation in operations if not operation.get('security', global_security)]
     servers = [server['url'][:300] for server in document.get('servers', []) if isinstance(server, dict) and isinstance(server.get('url'), str)]
+    if not servers and isinstance(document.get('host'), str):
+        schemes_v2 = document.get('schemes') if isinstance(document.get('schemes'), list) else ['https']
+        servers = [f"{scheme}://{document['host']}{document.get('basePath', '/')}"[:300] for scheme in schemes_v2 if isinstance(scheme, str)]
     external_servers = []
     for server_url in servers:
         parsed = urlsplit(urljoin(f'https://{hostname}/', server_url))
