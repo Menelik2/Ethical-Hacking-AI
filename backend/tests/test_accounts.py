@@ -118,3 +118,19 @@ def test_pdf_report_is_only_available_to_scan_owner(client):
     assert report.headers["content-type"] == "application/pdf"
     assert report.content.startswith(b"%PDF")
     assert any(item["event_type"] == "report.downloaded" for item in client.get("/api/audit/me").json())
+
+
+def test_login_rate_limit_returns_retry_after(client):
+    register(client, "rate-limit@example.org")
+    for _ in range(8):
+        response = client.post("/api/auth/login", json={
+            "email": "rate-limit@example.org",
+            "password": "incorrect-password",
+        })
+        assert response.status_code == 401
+    limited = client.post("/api/auth/login", json={
+        "email": "rate-limit@example.org",
+        "password": "incorrect-password",
+    })
+    assert limited.status_code == 429
+    assert int(limited.headers["retry-after"]) > 0
