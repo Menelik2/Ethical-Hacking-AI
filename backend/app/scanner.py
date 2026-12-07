@@ -35,20 +35,20 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
     raw = socket.create_connection((proxy.hostname, proxy_port), timeout=5)
     try:
         raw.sendall(
-            f"CONNECT {hostname}:443 HTTP/1.1\\r\\n"
-            f"Host: {hostname}:443\\r\\n"
-            "Proxy-Connection: keep-alive\\r\\n\\r\\n".encode("ascii")
+            f"CONNECT {hostname}:443 HTTP/1.1\r\n"
+            f"Host: {hostname}:443\r\n"
+            "Proxy-Connection: keep-alive\r\n\r\n".encode("ascii")
         )
         response = bytearray()
-        while b"\\r\\n\\r\\n" not in response:
+        while b"\r\n\r\n" not in response:
             chunk = raw.recv(2048)
             if not chunk:
                 raise OSError("Egress proxy closed the CONNECT request.")
             response.extend(chunk)
             if len(response) > 16384:
                 raise OSError("Egress proxy response headers are too large.")
-        header = bytes(response).split(b"\\r\\n\\r\\n", 1)[0].decode("ascii")
-        lines = header.split("\\r\\n")
+        header = bytes(response).split(b"\r\n\r\n", 1)[0].decode("ascii")
+        lines = header.split("\r\n")
         if len(lines[0].split()) < 2 or lines[0].split()[1] != "200":
             raise OSError("Egress proxy rejected the HTTPS destination.")
         headers = {}
@@ -83,6 +83,7 @@ def run_passive_assessment(hostname: str) -> dict:
     # Resolve once, reject any non-public answer, then connect to that exact IP.
     # This avoids a second hostname resolution between validation and connection.
     findings: list[dict] = []
+    addresses: list[str] = []
     tls: dict | None = None
 
     try:
