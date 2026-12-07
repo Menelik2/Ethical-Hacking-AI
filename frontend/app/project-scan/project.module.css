@@ -89,3 +89,14 @@
 .checkGrid legend { color: var(--cyan); padding: 0 5px; }
 .checkGrid label { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; }
 .checkGrid input { accent-color: var(--cyan); flex-shrink: 0; }
+
+.checkSearch { display: grid; gap: 6px; margin-top: 16px; max-width: 410px; }
+.checkSearch input {
+  width: 100%; padding: 9px 11px; color: var(--text);
+  background: #0d1724; border: 1px solid #364c61; border-radius: 7px;
+}
+.groupControl {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 5px; color: #a1b1c4; font-size: 12px; padding: 3px 0 8px;
+}
+.groupControl button { padding: 4px 7px; font-size: 12px; }

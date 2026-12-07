@@ -19,7 +19,7 @@ npm run dev
 
 1. Open [http://localhost:3000/project-scan](http://localhost:3000/project-scan), or choose **Open Project Scanner** on the dashboard sign-in page.
 2. Choose a project folder or individual files. Local checks run in your browser and require no account or backend.
-3. Open **Scan checks** to customize the 57 source and configuration checks, or keep the default selection. Optionally enable **Check published dependency advisories**, then select **Run scan**.
+3. Open **Scan checks** to search the 57 source and configuration checks, select individual checks or the visible checks in a category, or keep the default selection. Optionally enable **Check published dependency advisories**, then select **Run scan**.
 4. Review findings by severity. Source findings include file and line locations with remediation guidance. Use **Export JSON** to save the report, or **Cancel scan** to stop and review partial results.
 
 ### What it checks

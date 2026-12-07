@@ -43,6 +43,7 @@ export default function ProjectScan() {
   const folderInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [checkSearch, setCheckSearch] = useState("");
   const [checks, setChecks] = useState(() => new Set(allChecks));
   const [advisories, setAdvisories] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
@@ -56,11 +57,13 @@ export default function ProjectScan() {
     setReport(null);
   }
 
-  function toggleCheck(title: string) {
+  function setCheckSelection(titles: string[], enabled: boolean) {
     setChecks(current => {
       const next = new Set(current);
-      if (next.has(title)) next.delete(title);
-      else next.add(title);
+      for (const title of titles) {
+        if (enabled) next.add(title);
+        else next.delete(title);
+      }
       return next;
     });
   }
@@ -129,6 +132,11 @@ export default function ProjectScan() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const query = checkSearch.trim().toLowerCase();
+  const matchingGroups = [...checkGroups].map(([group, groupRules]) => ({
+    group,
+    rules: groupRules.filter(rule => `${group} ${rule.title}`.toLowerCase().includes(query)),
+  })).filter(group => group.rules.length);
   const visible = report?.findings.filter(finding => filter === "all" || (filter === "advisory" ? Boolean(finding.advisory) : finding.severity === filter && !finding.advisory)) ?? [];
   return (
     <main className={styles.workspace}>
@@ -182,22 +190,37 @@ export default function ProjectScan() {
 
         <details className={`${styles.card} ${styles.checks}`}>
           <summary>Scan checks <span>{checks.size} of {allChecks.length} enabled</span></summary>
+          <label className={styles.checkSearch}>
+            Search checks
+            <input type="search" value={checkSearch} onChange={event => setCheckSearch(event.target.value)} placeholder="Try Docker, credentials, or TLS"/>
+          </label>
           <div className={styles.checkActions}>
             <button type="button" disabled={!!progress || checks.size === allChecks.length} onClick={() => setChecks(new Set(allChecks))}>Select all</button>
             <button type="button" disabled={!!progress || !checks.size} onClick={() => setChecks(new Set())}>Clear selection</button>
           </div>
+          {!matchingGroups.length && <p role="status">No checks match this search.</p>}
           <div className={styles.checkGrid}>
-            {[...checkGroups].map(([group, groupRules]) => (
-              <fieldset key={group} disabled={!!progress}>
-                <legend>{group}</legend>
-                {groupRules.map(rule => (
-                  <label key={rule.title}>
-                    <input type="checkbox" checked={checks.has(rule.title)} onChange={() => toggleCheck(rule.title)}/>
-                    {rule.title}
-                  </label>
-                ))}
-              </fieldset>
-            ))}
+            {matchingGroups.map(({ group, rules }) => {
+              const matchingTitles = rules.map(rule => rule.title);
+              const selectedCount = matchingTitles.filter(title => checks.has(title)).length;
+              return (
+                <fieldset key={group} disabled={!!progress}>
+                  <legend>{group}</legend>
+                  <div className={styles.groupControl}>
+                    <span>{selectedCount} of {matchingTitles.length} enabled</span>
+                    <button type="button" onClick={() => setCheckSelection(matchingTitles, selectedCount !== matchingTitles.length)}>
+                      {selectedCount === matchingTitles.length ? "Clear shown" : "Select shown"}
+                    </button>
+                  </div>
+                  {rules.map(rule => (
+                    <label key={rule.title}>
+                      <input type="checkbox" checked={checks.has(rule.title)} onChange={event => setCheckSelection([rule.title], event.target.checked)}/>
+                      {rule.title}
+                    </label>
+                  ))}
+                </fieldset>
+              );
+            })}
           </div>
         </details>
 
