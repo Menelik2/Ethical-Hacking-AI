@@ -134,6 +134,26 @@ def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, li
     return status, headers, body[:MAX_BODY_BYTES], addresses
 
 
+def same_origin_crawl_path(hostname: str, current_path: str, href: str) -> str | None:
+    """Return a normalized same-origin HTTPS path; reject external or malformed URLs."""
+    try:
+        absolute = urlsplit(urljoin(f"https://{hostname}{current_path}", href))
+        if (
+            absolute.scheme != "https"
+            or absolute.hostname != hostname
+            or absolute.port not in (None, 443)
+            or absolute.username is not None
+            or absolute.password is not None
+        ):
+            return None
+        candidate = urlunsplit(("", "", absolute.path or "/", "", ""))
+        if not candidate.startswith("/") or len(candidate) > 2048:
+            return None
+        return candidate
+    except ValueError:
+        return None
+
+
 def add_finding(findings: list[dict], finding_id: str, title: str, severity: str, evidence: str, remediation: str):
     if any(item["id"] == finding_id for item in findings):
         return
@@ -234,11 +254,8 @@ def run_passive_assessment(hostname: str) -> dict:
                                     f"A password form on {path} targets {action[:300]}.",
                                     "Submit credentials only to a trusted HTTPS endpoint on the verified application origin.")
                 for link in parser.links:
-                    absolute = urlsplit(urljoin(f"https://{hostname}{path}", link))
-                    if absolute.scheme != "https" or absolute.hostname != hostname or absolute.port not in (None, 443):
-                        continue
-                    candidate = urlunsplit(("", "", absolute.path or "/", "", ""))
-                    if len(candidate) <= 2048 and candidate not in visited and candidate not in queue:
+                    candidate = same_origin_crawl_path(hostname, path, link)
+                    if candidate and candidate not in visited and candidate not in queue:
                         queue.append(candidate)
         except (OSError, ssl.SSLError, TimeoutError, http.client.HTTPException, ValueError) as exc:
             add_finding(findings, f"PAGE-CONNECTION-{len(visited)}", "Could not inspect an in-scope page", "Info",
