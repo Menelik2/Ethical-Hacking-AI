@@ -12,6 +12,7 @@ const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 type Finding = { id?: string; title?: string; name?: string; severity: string; evidence?: string; detail?: string; remediation?: string; };
 type ScanResult = { hostname: string; findings: Finding[]; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
 type ScanHistoryItem = { id: string; hostname: string; status: string; created_at: string | null; completed_at: string | null; summary?: { total?: number; high?: number } | null };
+type AuditItem = { id:number; event_type:string; resource_type:string|null; resource_id:string|null; created_at:string|null };
 
 const navigation = [
   { label: "Overview", Icon: Activity },
@@ -47,6 +48,7 @@ export default function Home() {
   const [authMessage, setAuthMessage] = useState("");
   const [latestScanId, setLatestScanId] = useState<string|null>(null);
   const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditItem[]>([]);
 
   useEffect(() => {
     fetch(API + "/api/auth/me", { credentials: "include" })
@@ -76,6 +78,11 @@ export default function Home() {
         }
       }
     }).catch(() => setScanHistory([]));
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    request("/api/audit/me").then(setAuditEvents).catch(() => setAuditEvents([]));
   }, [authUser]);
 
   async function submitAuth(event: FormEvent) {
@@ -190,8 +197,9 @@ export default function Home() {
             <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Ask questions about web security and your scan evidence</p></div><span className="ai-status"><i/> {copilotConfigured===null?"CHECKING":copilotConfigured?"CONNECTED":"SETUP NEEDED"}</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Evidence-grounded security guidance</strong><p>The assistant explains findings and suggests defensive fixes. It cannot run scans or execute commands.</p></div></div><div className="suggestions"><button onClick={()=>askCopilot("Explain the most important web security headers and how to configure them.")} disabled={copilotBusy}>Explain important security headers <ArrowUpRight size={13}/></button><button onClick={()=>askCopilot("How should I prioritize and remediate the findings from my latest assessment?")} disabled={copilotBusy||!scanResult}>Prioritize my latest scan findings <ArrowUpRight size={13}/></button></div><form className="copilot-chat" onSubmit={e=>{e.preventDefault();askCopilot();}}><input value={copilotQuestion} onChange={e=>setCopilotQuestion(e.target.value)} placeholder="Ask a web security question…" maxLength={4000}/><button type="submit" disabled={copilotBusy||!copilotQuestion.trim()}>{copilotBusy?"Thinking…":"Ask AI"}</button></form>{copilotAnswer&&<div className="copilot-answer"><strong>Copilot response</strong><p>{copilotAnswer}</p></div>}{copilotConfigured===false&&<p className="helper">To activate AI, configure AI_API_KEY in the backend environment. Your key stays on the server.</p>}<div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>No autonomous actions</span></div></section>
           </div>
 
-          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div><div className="findings-list">{findings.slice(0,4).map((f:Finding,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
+          <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><div className="heading-actions">{scanResult&&latestScanId&&<a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.pdf"}>Download PDF <ArrowUpRight size={15}/></a>}<button className="text-action" onClick={()=>setActive("Security scans")}>View all <ArrowUpRight size={15}/></button></div></div><div className="findings-list">{findings.slice(0,4).map((f:Finding,i:number)=><div className="finding" key={f.id||i}><div className={"severity "+String(f.severity).toLowerCase()}><span/></div><div className="finding-main"><strong>{f.title||f.name}</strong><small>{f.evidence||f.detail}</small></div><span className={"severity-label "+String(f.severity).toLowerCase()}>{f.severity}</span><ArrowUpRight size={15} className="finding-arrow"/></div>)}</div></section>
           {scanHistory.length>0&&<section className="panel history-panel"><div className="panel-heading"><div className="panel-icon cyan"><Clock3 size={18}/></div><div><h3>Assessment history</h3><p>Your saved scans, visible only to your account</p></div><span className="updated">{scanHistory.length} recent</span></div><div className="history-list">{scanHistory.slice(0,8).map(item=><button className="history-row" key={item.id} onClick={async()=>{setLatestScanId(item.id);try{const detail=await request("/api/scans/"+item.id);if(detail.result)setScanResult(detail.result);setMessage("Loaded saved assessment.");}catch(error){setMessage(error instanceof Error?error.message:"Could not load assessment.");}}}><span className="history-domain">{item.hostname}</span><span className={"history-status "+item.status}>{item.status}</span><span className="history-date">{item.created_at?new Date(item.created_at).toLocaleString():"—"}</span><ArrowUpRight size={14}/></button>)}</div></section>}
+          {auditEvents.length>0&&<section className="panel history-panel"><div className="panel-heading"><div className="panel-icon cyan"><LockKeyhole size={18}/></div><div><h3>Security activity</h3><p>Recent account and assessment events</p></div><span className="updated">{auditEvents.length} events</span></div><div className="history-list">{auditEvents.slice(0,6).map(item=><div className="history-row audit-row" key={item.id}><span className="history-domain">{item.event_type.replaceAll("."," · ")}</span><span className="history-date">{item.created_at?new Date(item.created_at).toLocaleString():"—"}</span></div>)}</div></section>}
           <footer><span>ETHICAL HACKING AI <b>•</b> DEFENSIVE SECURITY PLATFORM</span><span><ShieldCheck size={13}/> Built for responsible security testing</span></footer>
         </div>
       </section>
