@@ -1,12 +1,19 @@
-"""Non-invasive checks only, pinned to an IP already validated as public."""
+"""Bounded, non-destructive web application assessment.
+
+Only same-origin HTTPS GET requests are issued. Redirects, form submissions,
+authentication attempts, payload injection, and state-changing methods are never used.
+"""
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import os
 import socket
 import ssl
+import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from .security import resolve_public_addresses
 
@@ -17,6 +24,40 @@ SECURITY_HEADERS = {
     "referrer-policy": ("Low", "Set a Referrer-Policy such as strict-origin-when-cross-origin."),
     "permissions-policy": ("Low", "Restrict browser features that the application does not need."),
 }
+MAX_PAGES = max(1, min(25, int(os.getenv("SCAN_MAX_PAGES", "12"))))
+MAX_BODY_BYTES = 256 * 1024
+MAX_SCAN_SECONDS = 60
+
+
+class PageInspector(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links: list[str] = []
+        self.forms: list[dict] = []
+        self.mixed_content: list[str] = []
+        self._form: dict | None = None
+
+    def handle_starttag(self, tag: str, attrs):
+        values = {key.lower(): value or "" for key, value in attrs}
+        if tag.lower() == "a" and values.get("href"):
+            self.links.append(values["href"])
+        if tag.lower() == "form":
+            self._form = {
+                "action": values.get("action", ""),
+                "method": values.get("method", "get").lower(),
+                "has_password": False,
+            }
+            self.forms.append(self._form)
+        if tag.lower() == "input" and self._form is not None and values.get("type", "").lower() == "password":
+            self._form["has_password"] = True
+        if tag.lower() in {"script", "img", "iframe", "link", "source"}:
+            source = values.get("src") or values.get("href")
+            if source and source.strip().lower().startswith("http://"):
+                self.mixed_content.append(source[:500])
+
+    def handle_endtag(self, tag: str):
+        if tag.lower() == "form":
+            self._form = None
 
 
 def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
@@ -28,32 +69,27 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
         addresses = resolve_public_addresses(hostname)
         return socket.create_connection((addresses[0], 443), timeout=5), addresses
 
+    from urllib.parse import urlsplit
     proxy = urlsplit(proxy_value)
     if proxy.scheme != "http" or not proxy.hostname or proxy.username or proxy.password:
         raise OSError("HTTPS_PROXY must be an unauthenticated HTTP proxy URL.")
-    try:
-        proxy_port = proxy.port or 3128
-    except ValueError as exc:
-        raise OSError("HTTPS_PROXY contains an invalid port.") from exc
-    if proxy.path not in {"", "/"} or proxy.query or proxy.fragment:
-        raise OSError("HTTPS_PROXY must not contain a path, query, or fragment.")
-    raw = socket.create_connection((proxy.hostname, proxy_port), timeout=5)
+    raw = socket.create_connection((proxy.hostname, proxy.port or 3128), timeout=5)
     try:
         raw.sendall(
-            f"CONNECT {hostname}:443 HTTP/1.1\r\n"
-            f"Host: {hostname}:443\r\n"
-            "Proxy-Connection: keep-alive\r\n\r\n".encode("ascii")
+            f"CONNECT {hostname}:443 HTTP/1.1\\r\\n"
+            f"Host: {hostname}:443\\r\\n"
+            "Proxy-Connection: keep-alive\\r\\n\\r\\n".encode("ascii")
         )
         response = bytearray()
-        while b"\r\n\r\n" not in response:
+        while b"\\r\\n\\r\\n" not in response:
             chunk = raw.recv(2048)
             if not chunk:
                 raise OSError("Egress proxy closed the CONNECT request.")
             response.extend(chunk)
             if len(response) > 16384:
                 raise OSError("Egress proxy response headers are too large.")
-        header = bytes(response).split(b"\r\n\r\n", 1)[0].decode("ascii")
-        lines = header.split("\r\n")
+        header = bytes(response).split(b"\\r\\n\\r\\n", 1)[0].decode("ascii")
+        lines = header.split("\\r\\n")
         if len(lines[0].split()) < 2 or lines[0].split()[1] != "200":
             raise OSError("Egress proxy rejected the HTTPS destination.")
         headers = {}
@@ -62,15 +98,8 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
                 key, value = line.split(":", 1)
                 headers[key.strip().lower()] = value.strip()
         pinned_ip = headers.get("x-resolved-address")
-        if not pinned_ip:
-            raise OSError("Egress proxy did not confirm its pinned destination.")
-        import ipaddress
-        try:
-            is_public = ipaddress.ip_address(pinned_ip).is_global
-        except ValueError as exc:
-            raise OSError("Egress proxy returned an invalid destination IP.") from exc
-        if not is_public:
-            raise OSError("Egress proxy returned a non-public destination.")
+        if not pinned_ip or not ipaddress.ip_address(pinned_ip).is_global:
+            raise OSError("Egress proxy did not confirm a public pinned destination.")
         raw.settimeout(5)
         return raw, [pinned_ip]
     except Exception:
@@ -78,85 +107,184 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
         raise
 
 
-def build_http_request(hostname: str) -> bytes:
-    """Build a minimal HTTP/1.1 request with real CRLF line endings."""
+def build_http_request(hostname: str, path: str = "/") -> bytes:
+    if not path.startswith("/") or "\\r" in path or "\\n" in path:
+        raise ValueError("Invalid request path.")
     request = (
-        f"GET / HTTP/1.1\r\nHost: {hostname}\r\n"
-        "User-Agent: EthicalHackingAI/0.1 (+authorized passive assessment)\r\n"
-        "Accept: */*\r\nConnection: close\r\n\r\n"
+        f"GET {path} HTTP/1.1\\r\\nHost: {hostname}\\r\\n"
+        "User-Agent: EthicalHackingAI/0.2 (+authorized non-destructive assessment)\\r\\n"
+        "Accept: text/html,application/xhtml+xml,application/json;q=0.8,*/*;q=0.5\\r\\n"
+        "Accept-Encoding: identity\\r\\nConnection: close\\r\\n\\r\\n"
     )
     return request.encode("ascii")
 
 
+def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, list[str]]:
+    context = ssl.create_default_context()
+    raw, addresses = open_target_socket(hostname)
+    with raw:
+        raw.settimeout(5)
+        with context.wrap_socket(raw, server_hostname=hostname) as connection:
+            connection.sendall(build_http_request(hostname, path))
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            headers = {key.lower(): value for key, value in response.getheaders()}
+            status = response.status
+            body = response.read(MAX_BODY_BYTES + 1)
+    return status, headers, body[:MAX_BODY_BYTES], addresses
+
+
+def add_finding(findings: list[dict], finding_id: str, title: str, severity: str, evidence: str, remediation: str):
+    if any(item["id"] == finding_id for item in findings):
+        return
+    findings.append({
+        "id": finding_id,
+        "title": title,
+        "severity": severity,
+        "evidence": evidence[:1000],
+        "remediation": remediation,
+    })
+
+
 def run_passive_assessment(hostname: str) -> dict:
-    # Resolve once, reject any non-public answer, then connect to that exact IP.
-    # This avoids a second hostname resolution between validation and connection.
     findings: list[dict] = []
     addresses: list[str] = []
     tls: dict | None = None
+    pages: list[dict] = []
+    queue = ["/"]
+    visited: set[str] = set()
+    started = time.monotonic()
+    first_headers: dict[str, str] = {}
+    first_status: int | None = None
+    mixed_content_count = 0
+    form_count = 0
+    password_form_count = 0
+    exposed_server_values: set[str] = set()
+    cookie_issues: set[str] = set()
 
-    try:
-        context = ssl.create_default_context()
-        raw, addresses = open_target_socket(hostname)
-        with raw:
-            with context.wrap_socket(raw, server_hostname=hostname) as connection:
-                cert = connection.getpeercert()
-                expires = cert.get("notAfter")
-                expiry = ssl.cert_time_to_seconds(expires) if expires else None
-                days_left = int((expiry - datetime.now(timezone.utc).timestamp()) / 86400) if expiry else None
-                tls = {
-                    "protocol": connection.version(),
-                    "cipher": connection.cipher()[0] if connection.cipher() else None,
-                    "certificate_expires": expires,
-                    "certificate_days_remaining": days_left,
-                }
+    while queue and len(visited) < MAX_PAGES and time.monotonic() - started < MAX_SCAN_SECONDS:
+        path = queue.pop(0)
+        if path in visited:
+            continue
+        visited.add(path)
+        try:
+            status, headers, body, resolved = fetch_page(hostname, path)
+            if not addresses:
+                addresses = resolved
+            if first_status is None:
+                first_status, first_headers = status, headers
+                cert_context = ssl.create_default_context()
+                # Certificate metadata is captured from the same verified TLS endpoint.
+                raw, _ = open_target_socket(hostname)
+                with raw:
+                    with cert_context.wrap_socket(raw, server_hostname=hostname) as tls_socket:
+                        cert = tls_socket.getpeercert()
+                        expires = cert.get("notAfter")
+                        expiry = ssl.cert_time_to_seconds(expires) if expires else None
+                        days_left = int((expiry - datetime.now(timezone.utc).timestamp()) / 86400) if expiry else None
+                        tls = {
+                            "protocol": tls_socket.version(),
+                            "cipher": tls_socket.cipher()[0] if tls_socket.cipher() else None,
+                            "certificate_expires": expires,
+                            "certificate_days_remaining": days_left,
+                        }
                 if days_left is not None and days_left < 14:
-                    findings.append({
-                        "id": "TLS-CERT-EXPIRING",
-                        "title": "TLS certificate expires soon",
-                        "severity": "Medium",
-                        "evidence": f"Certificate has {days_left} days remaining.",
-                        "remediation": "Renew the certificate and automate renewal monitoring.",
-                    })
+                    add_finding(findings, "TLS-CERT-EXPIRING", "TLS certificate expires soon", "Medium",
+                                f"Certificate has {days_left} days remaining.",
+                                "Renew the certificate and automate renewal monitoring.")
 
-                connection.sendall(build_http_request(hostname))
-                response = http.client.HTTPResponse(connection)
-                response.begin()
-                status = response.status
-                headers = {key.lower(): value for key, value in response.getheaders()}
-                # Read a bounded amount only; response body is not stored or analyzed.
-                response.read(1024)
+            pages.append({"path": path, "status": status, "content_type": headers.get("content-type", "")[:120]})
+            for name, (severity, remediation) in SECURITY_HEADERS.items():
+                if name not in headers:
+                    add_finding(findings, f"HEADER-{name.upper()}",
+                                f"Missing {name}", severity,
+                                f"The HTTPS response for {path} did not include {name}.", remediation)
+            if headers.get("access-control-allow-origin") == "*":
+                add_finding(findings, "CORS-WILDCARD", "Wildcard CORS policy observed", "Medium",
+                            f"The response for {path} allows any origin. Credential exposure depends on the other CORS headers and browser behavior.",
+                            "Restrict Access-Control-Allow-Origin to trusted application origins.")
+            if headers.get("content-security-policy") and ("'unsafe-inline'" in headers["content-security-policy"] or "'unsafe-eval'" in headers["content-security-policy"]):
+                add_finding(findings, "CSP-UNSAFE-DIRECTIVE", "Content Security Policy uses unsafe directives", "Medium",
+                            f"The response for {path} includes unsafe-inline or unsafe-eval.",
+                            "Prefer nonce- or hash-based script policies and remove unsafe directives where possible.")
+            for name in ("server", "x-powered-by"):
+                if headers.get(name):
+                    exposed_server_values.add(f"{name}: {headers[name][:160]}")
+            for cookie in headers.get("set-cookie", "").split("\\n"):
+                lower = cookie.lower()
+                if "secure" not in lower:
+                    cookie_issues.add("Secure")
+                if "httponly" not in lower:
+                    cookie_issues.add("HttpOnly")
+                if "samesite" not in lower:
+                    cookie_issues.add("SameSite")
+            content_type = headers.get("content-type", "").lower()
+            if "text/html" in content_type and body:
+                parser = PageInspector()
+                parser.feed(body.decode("utf-8", errors="replace"))
+                mixed_content_count += len(parser.mixed_content)
+                form_count += len(parser.forms)
+                password_form_count += sum(1 for form in parser.forms if form["has_password"])
+                for form in parser.forms:
+                    action = urljoin(f"https://{hostname}{path}", form["action"])
+                    parsed_action = urlsplit(action)
+                    if form["has_password"] and (parsed_action.scheme != "https" or parsed_action.hostname != hostname):
+                        add_finding(findings, "PASSWORD-FORM-EXTERNAL",
+                                    "Password form submits outside the verified HTTPS origin", "High",
+                                    f"A password form on {path} targets {action[:300]}.",
+                                    "Submit credentials only to a trusted HTTPS endpoint on the verified application origin.")
+                for link in parser.links:
+                    absolute = urlsplit(urljoin(f"https://{hostname}{path}", link))
+                    if absolute.scheme != "https" or absolute.hostname != hostname or absolute.port not in (None, 443):
+                        continue
+                    candidate = urlunsplit(("", "", absolute.path or "/", "", ""))
+                    if len(candidate) <= 2048 and candidate not in visited and candidate not in queue:
+                        queue.append(candidate)
+        except (OSError, ssl.SSLError, TimeoutError, http.client.HTTPException, ValueError) as exc:
+            add_finding(findings, f"PAGE-CONNECTION-{len(visited)}", "Could not inspect an in-scope page", "Info",
+                        f"Path {path}: {type(exc).__name__}.", "Review availability and repeat the assessment if appropriate.")
 
-        for name, (severity, remediation) in SECURITY_HEADERS.items():
-            if name not in headers:
-                findings.append({
-                    "id": f"HEADER-{name.upper()}",
-                    "title": f"Missing {name}",
-                    "severity": severity,
-                    "evidence": f"The HTTPS response did not include {name}.",
-                    "remediation": remediation,
-                })
-        findings.append({
-            "id": "HTTP-STATUS",
-            "title": "HTTPS endpoint responded",
-            "severity": "Info",
-            "evidence": f"Received HTTP {status}; redirects are not followed.",
-            "remediation": "Review the response status and confirm it is expected for the public homepage.",
-        })
-    except (OSError, ssl.SSLError, TimeoutError, http.client.HTTPException) as exc:
-        findings.append({
-            "id": "HTTPS-CONNECTION-FAILED",
-            "title": "Could not complete a verified HTTPS check",
-            "severity": "High",
-            "evidence": type(exc).__name__,
-            "remediation": "Check HTTPS availability, certificate validity, and server connectivity.",
-        })
+    if not first_headers:
+        add_finding(findings, "HTTPS-CONNECTION-FAILED", "Could not complete a verified HTTPS check", "High",
+                    "The initial HTTPS endpoint could not be inspected.", "Check HTTPS availability, certificate validity, and server connectivity.")
+    if cookie_issues:
+        add_finding(findings, "COOKIE-ATTRIBUTES", "Session cookie attributes may be incomplete", "Medium",
+                    "Observed Set-Cookie headers lack one or more of: " + ", ".join(sorted(cookie_issues)) + ".",
+                    "Set Secure, HttpOnly, and an appropriate SameSite attribute on session cookies. Review each cookie individually.")
+    if mixed_content_count:
+        add_finding(findings, "MIXED-CONTENT", "HTTP resources referenced by HTTPS pages", "Medium",
+                    f"Found {mixed_content_count} HTTP resource reference(s) in inspected HTML.",
+                    "Serve scripts, styles, images, and frames over HTTPS and remove insecure resource URLs.")
+    if exposed_server_values:
+        add_finding(findings, "SERVER-BANNER", "Server technology headers are exposed", "Info",
+                    "; ".join(sorted(exposed_server_values)),
+                    "Consider minimizing unnecessary server and framework version disclosure.")
+    if password_form_count:
+        add_finding(findings, "PASSWORD-FORMS-OBSERVED", "Password forms discovered", "Info",
+                    f"Observed {password_form_count} password form(s) across {len(pages)} inspected page(s); no credentials were submitted.",
+                    "Review authentication flows, CSRF defenses, rate limiting, MFA, and session lifecycle manually or with a separately authorized test plan.")
 
+    findings.append({
+        "id": "HTTP-STATUS",
+        "title": "HTTPS pages inspected",
+        "severity": "Info",
+        "evidence": f"Inspected {len(pages)} same-origin page(s); root response status: {first_status if first_status is not None else 'unavailable'}. Redirects and external links were not followed.",
+        "remediation": "Review the findings and manually validate context-dependent controls.",
+    })
     return {
         "hostname": hostname,
         "resolved_addresses": addresses,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "tls": tls,
+        "pages": pages,
+        "crawl": {
+            "pages_inspected": len(pages),
+            "page_limit": MAX_PAGES,
+            "forms_observed": form_count,
+            "password_forms_observed": password_form_count,
+            "mixed_content_references": mixed_content_count,
+            "crawl_truncated": bool(queue) or len(visited) >= MAX_PAGES,
+        },
         "findings": findings,
         "summary": {
             "total": len(findings),
@@ -165,5 +293,5 @@ def run_passive_assessment(hostname: str) -> dict:
             "medium": sum(f["severity"] == "Medium" for f in findings),
             "low": sum(f["severity"] == "Low" for f in findings),
         },
-        "scope": "Passive HTTPS/TLS and response-header checks only; no exploit attempts.",
+        "scope": "Non-destructive HTTPS assessment with bounded same-origin GET crawling, TLS metadata, security headers, cookie attributes, CORS observation, CSP directives, and mixed-content references. No form submissions, authentication attempts, exploit payloads, or state-changing requests.",
     }
