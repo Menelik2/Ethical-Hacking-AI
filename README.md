@@ -42,6 +42,12 @@ Each run examines up to 2,500 supported files, with limits of 2 MB per file and 
 
 Start the [backend services](#run-locally) and frontend, then open [http://localhost:3000](http://localhost:3000). Sign in, add a domain you control, and publish the DNS TXT challenge shown in the dashboard. Verify the domain to queue an assessment. Review coverage and findings in scan history when the worker finishes. Expand a finding to see the evidence and remediation. Passive findings cover unavailable and failing pages, HTML framing policy, cookie attributes and shared caching, and password form configuration.
 
+## HackerOne report drafts
+
+Open [the report workspace](http://localhost:3000/bug-report) to document your own evidence. From the signed-in dashboard, choose **New report draft** or expand a verified website finding and choose **Draft HackerOne report** to bring over its observation and remediation. Add the program name, affected asset, steps you performed, and impact you confirmed. Review the program scope and remove sensitive data before submitting.
+
+The workspace offers common-secret redaction, a Markdown preview, and copy and download actions. Review the draft manually because automatic redaction covers common patterns. Draft edits stay in the browser tab until you leave or close the editor. Submit the reviewed report through the program's authorized reporting channel.
+
 ## Safety model
 
 - Only assess domains after the user proves control by publishing a unique DNS TXT record.

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import ReportWorkspace, { type ReportSource } from "./bug-report/report-workspace";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowUpRight, Shield, ShieldCheck, Globe2, ScanSearch,
@@ -35,6 +36,7 @@ export default function Home() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [reportSource, setReportSource] = useState<ReportSource | null>();
   const [showAllFindings, setShowAllFindings] = useState(false);
   const [active, setActive] = useState("Overview");
   const [copilotQuestion, setCopilotQuestion] = useState("");
@@ -162,13 +164,14 @@ export default function Home() {
 
   if (authLoading) return <main className="auth-shell"><div className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><h1>Loading your workspace…</h1></div></main>;
 
-  if (!authUser) return <main className="auth-shell"><section className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><div className="eyebrow"><span className="pulse"/> DEFENSIVE SECURITY WORKSPACE</div><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="subtitle">Secure your web applications with evidence-based security assessments.</p><form onSubmit={submitAuth} className="auth-form"><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/>{authMode === "register"&&<><label htmlFor="workspace-mode">Workspace experience</label><select id="workspace-mode" value={workspaceMode} onChange={e=>setWorkspaceMode(e.target.value as "beginner"|"professional")}><option value="beginner">Beginner — guided explanations</option><option value="professional">Professional — concise technical view</option></select></>}<button type="submit">{authMode === "register" ? "Create secure account" : "Sign in"}</button>{authMessage&&<p className="message">{authMessage}</p>}</form><p className="auth-switch">{authMode === "register" ? "Already have an account?" : "New to Ethical Hacking AI?"} <button onClick={()=>{setAuthMode(authMode === "register" ? "login" : "register");setAuthMessage("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p><p className="helper">Sessions use HttpOnly cookies. Use a unique password and only assess domains you are authorized to test.</p><Link href="/project-scan" className="text-action project-entry">Open Project Scanner <ArrowUpRight size={14}/></Link></section></main>;
+  if (!authUser) return <main className="auth-shell"><section className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><div className="eyebrow"><span className="pulse"/> DEFENSIVE SECURITY WORKSPACE</div><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="subtitle">Secure your web applications with evidence-based security assessments.</p><form onSubmit={submitAuth} className="auth-form"><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/>{authMode === "register"&&<><label htmlFor="workspace-mode">Workspace experience</label><select id="workspace-mode" value={workspaceMode} onChange={e=>setWorkspaceMode(e.target.value as "beginner"|"professional")}><option value="beginner">Beginner — guided explanations</option><option value="professional">Professional — concise technical view</option></select></>}<button type="submit">{authMode === "register" ? "Create secure account" : "Sign in"}</button>{authMessage&&<p className="message">{authMessage}</p>}</form><p className="auth-switch">{authMode === "register" ? "Already have an account?" : "New to Ethical Hacking AI?"} <button onClick={()=>{setAuthMode(authMode === "register" ? "login" : "register");setAuthMessage("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p><p className="helper">Sessions use HttpOnly cookies. Use a unique password and only assess domains you are authorized to test.</p><Link href="/project-scan" className="text-action project-entry">Open Project Scanner <ArrowUpRight size={14}/></Link><Link href="/bug-report" className="text-action project-entry">Draft a HackerOne report <ArrowUpRight size={14}/></Link></section></main>;
 
   const findings = scanResult?.findings || demoFindings;
   const counts = scanResult?.summary || { critical: 0, high: 2, medium: 1, low: 1 };
 
   return (
     <main className="shell">
+      {reportSource !== undefined && <ReportWorkspace source={reportSource} onClose={() => setReportSource(undefined)}/>}
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark"><ShieldCheck size={22}/></div><div><strong>ETHICAL<span>AI</span></strong><small>WEB SECURITY PLATFORM</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
@@ -201,6 +204,14 @@ export default function Home() {
             <section className="panel copilot-panel"><div className="panel-heading"><div className="panel-icon purple"><BrainCircuit size={18}/></div><div><h3>AI Security Copilot</h3><p>Ask questions about web security and your scan evidence</p></div><span className="ai-status"><i/> {copilotConfigured===null?"CHECKING":copilotConfigured?"CONNECTED":"SETUP NEEDED"}</span></div><div className="copilot-prompt"><div className="spark"><BrainCircuit size={18}/></div><div><strong>Evidence-grounded security guidance</strong><p>The assistant explains findings and suggests defensive fixes. It cannot run scans or execute commands.</p></div></div><div className="suggestions"><button onClick={()=>askCopilot("Explain the most important web security headers and how to configure them.")} disabled={copilotBusy}>Explain important security headers <ArrowUpRight size={13}/></button><button onClick={()=>askCopilot("How should I prioritize and remediate the findings from my latest assessment?")} disabled={copilotBusy||!scanResult}>Prioritize my latest scan findings <ArrowUpRight size={13}/></button></div><form className="copilot-chat" onSubmit={e=>{e.preventDefault();askCopilot();}}><input value={copilotQuestion} onChange={e=>setCopilotQuestion(e.target.value)} placeholder="Ask a web security question…" maxLength={4000}/><button type="submit" disabled={copilotBusy||!copilotQuestion.trim()}>{copilotBusy?"Thinking…":"Ask AI"}</button></form>{copilotAnswer&&<div className="copilot-answer"><strong>Copilot response</strong><p>{copilotAnswer}</p></div>}{copilotConfigured===false&&<p className="helper">To activate AI, configure AI_API_KEY in the backend environment. Your key stays on the server.</p>}<div className="copilot-foot"><span><span className="dot"/> Evidence-first guidance</span><span>No autonomous actions</span></div></section>
           </div>
 
+          <section className="panel bug-report-panel" aria-labelledby="disclosure-heading">
+            <div>
+              <h3 id="disclosure-heading">Bug bounty reporting</h3>
+              <p>Prepare a HackerOne draft from your own evidence or from a verified assessment finding.</p>
+            </div>
+            <button type="button" className="text-action" onClick={() => setReportSource(null)}>New report draft <ArrowUpRight size={15}/></button>
+          </section>
+
           <section className="panel findings-panel"><div className="panel-heading"><div className="panel-icon orange"><TerminalSquare size={18}/></div><div><h3>{scanResult?"Latest assessment findings":"Example security findings"}</h3><p>{scanResult?"Evidence from your latest authorized assessment":"Illustrative data — run an assessment to see real results"}</p></div><div className="heading-actions">{scanResult&&latestScanId&&<><a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.pdf"}>Download PDF <ArrowUpRight size={15}/></a><a className="text-action" href={API+"/api/scans/"+latestScanId+"/report.json"}>Export JSON <ArrowUpRight size={15}/></a></>}{findings.length > 4 && <button className="text-action" type="button" aria-expanded={showAllFindings} onClick={()=>setShowAllFindings(!showAllFindings)}>{showAllFindings ? "Show fewer" : `View all ${findings.length}`}</button>}</div></div>{(scanResult?.crawl||scanResult?.api_inventory)&&<div className="scan-coverage">{scanResult?.crawl&&<><span><strong>{scanResult.crawl.pages_inspected}</strong> pages inspected</span><span><strong>{scanResult.crawl.forms_observed}</strong> forms observed</span><span><strong>{scanResult.crawl.password_forms_observed}</strong> password forms</span><span><strong>{scanResult.crawl.mixed_content_references}</strong> mixed-content refs</span>{scanResult.crawl.crawl_truncated&&<span className="coverage-note">Page limit reached</span>}</>}{scanResult?.api_inventory&&<><span><strong>{scanResult.api_inventory.operation_count}</strong> API operations inventoried</span><span><strong>{scanResult.api_inventory.security_scheme_names.length}</strong> declared auth schemes</span><span><strong>{scanResult.api_inventory.operations_without_declared_security_count}</strong> operations without declared security</span></>}</div>}<div className="findings-list">{(showAllFindings ? findings : findings.slice(0, 4)).map((finding: Finding, i: number) => (
               <details className="website-finding" key={finding.id || i}>
                 <summary className="finding">
@@ -212,6 +223,14 @@ export default function Home() {
                 <div className="website-finding-body">
                   <p>{finding.evidence || finding.detail}</p>
                   {finding.remediation && <p><strong>Remediation</strong> {finding.remediation}</p>}
+                  {scanResult && (finding.evidence || finding.detail) && (
+                    <button type="button" className="text-action" onClick={() => setReportSource({
+                      title: finding.title || finding.name || "",
+                      asset: "https://" + scanResult.hostname,
+                      evidence: finding.evidence || finding.detail || "",
+                      remediation: finding.remediation,
+                    })}>Draft HackerOne report <ArrowUpRight size={15}/></button>
+                  )}
                 </div>
               </details>
             ))}</div></section>

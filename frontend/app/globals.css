@@ -21,3 +21,8 @@ a.project-entry { margin-top: 16px; padding: 0; }
 .website-finding-body { padding: 0 20px 12px; color: #aab8c9; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .website-finding-body p { margin: 0 0 7px; }
 .website-finding-body strong { color: var(--text); margin-right: 5px; }
+
+.bug-report-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.bug-report-panel h3 { margin: 0 0 5px; }
+.bug-report-panel p { margin: 0; color: #adbed0; font-size: 12px; }
+.website-finding-body button { padding-left: 0; }

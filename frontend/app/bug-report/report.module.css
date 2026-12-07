@@ -1,0 +1,74 @@
+.workspace {
+  width: min(920px, calc(100% - 28px));
+  margin: 24px auto;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #375269;
+  border-radius: 14px;
+}
+.back { color: var(--cyan); text-decoration: none; text-align: right; }
+.back:hover { text-decoration: underline; }
+.dialog {
+  width: min(920px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #375269;
+  border-radius: 14px;
+}
+.dialog::backdrop { background: #07111bd4; }
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.header h2 { margin: 0 0 5px; }
+.header p { margin: 0; color: #adbed0; }
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  padding: 20px;
+}
+.editor, .review { min-width: 0; display: grid; align-content: start; gap: 12px; }
+:is(.dialog, .workspace) label { display: grid; gap: 5px; color: #dde8f4; font-size: 13px; }
+:is(.dialog, .workspace) input:not([type="checkbox"]), :is(.dialog, .workspace) textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #395167;
+  border-radius: 6px;
+  background: #0b1420;
+  color: var(--text);
+  font: inherit;
+}
+:is(.dialog, .workspace) textarea { resize: vertical; }
+.review textarea { font-family: monospace; }
+:is(.dialog, .workspace) :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.review fieldset { min-width: 0; padding: 12px; border: 1px solid #395167; border-radius: 7px; }
+.review legend { padding: 0 5px; color: var(--cyan); font-weight: 600; }
+.review .checkbox { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 9px; }
+.checkbox input { accent-color: var(--cyan); }
+:is(.dialog, .workspace) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: #18283b;
+  border: 1px solid #395167;
+  border-radius: 6px;
+}
+:is(.dialog, .workspace) button:hover { border-color: var(--cyan); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.readiness, .status { margin: 8px 0 0; color: var(--cyan); font-size: 12px; }
+.status:empty { display: none; }
+@media (max-width: 680px) {
+  .columns { grid-template-columns: 1fr; }
+}
+.storage { margin: 0; color: #adbed0; font-size: 12px; }
