@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import os
 import re
@@ -18,7 +20,9 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from xml.sax.saxutils import escape as xml_escape
-from sqlalchemy import select
+from sqlalchemy import case, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 load_dotenv()
@@ -26,7 +30,7 @@ load_dotenv()
 from .ai import ask_copilot
 from .auth import create_access_token, get_current_user, hash_password, verify_password, validate_auth_config
 from .db import SessionLocal, get_db, init_db
-from .models import AuditEvent, DomainChallenge, Scan, User, VerifiedDomain, now_utc
+from .models import AuditEvent, DomainChallenge, RateLimitBucket, Scan, User, VerifiedDomain, now_utc
 from .scanner import run_passive_assessment
 from .security import issue_challenge, normalize_hostname, resolve_public_addresses, verify_dns_challenge
 
@@ -75,6 +79,34 @@ class ScanRequest(BaseModel):
 class CopilotRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     scan_id: str | None = Field(default=None, max_length=36)
+
+
+def enforce_rate_limit(db: Session, key: str, limit: int, window_seconds: int) -> None:
+    now = int(datetime.now(timezone.utc).timestamp())
+    window_start = (now // window_seconds) * window_seconds
+    digest = hmac.new(os.environ["JWT_SECRET"].encode(), key.encode(), hashlib.sha256).hexdigest()
+    values = {"key": digest, "window_start": window_start, "request_count": 1}
+    if db.bind.dialect.name == "postgresql":
+        statement = pg_insert(RateLimitBucket).values(**values)
+    elif db.bind.dialect.name == "sqlite":
+        statement = sqlite_insert(RateLimitBucket).values(**values)
+    else:
+        raise HTTPException(status_code=503, detail="Rate limiting is unavailable for this database.")
+    statement = statement.on_conflict_do_update(
+        index_elements=[RateLimitBucket.key],
+        set_={
+            "window_start": window_start,
+            "request_count": case(
+                (RateLimitBucket.window_start == window_start, RateLimitBucket.request_count + 1),
+                else_=1,
+            ),
+        },
+    ).returning(RateLimitBucket.request_count)
+    count = db.scalar(statement)
+    db.commit()
+    if count is not None and count > limit:
+        retry_after = max(1, window_start + window_seconds - now)
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.", headers={"Retry-After": str(retry_after)})
 
 
 def record_audit(db: Session, user_id: int | None, event_type: str, resource_type: str | None = None, resource_id: str | None = None, details: dict | None = None) -> None:
