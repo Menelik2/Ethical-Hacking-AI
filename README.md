@@ -19,7 +19,7 @@ npm run dev
 
 1. Open [http://localhost:3000/project-scan](http://localhost:3000/project-scan), or choose **Open Project Scanner** on the dashboard sign-in page.
 2. Choose a project folder or individual files. Local checks run in your browser and require no account or backend.
-3. Optionally enable **Check published dependency advisories**, then select **Run scan**.
+3. Open **Scan checks** to customize the 57 source and configuration checks, or keep the default selection. Optionally enable **Check published dependency advisories**, then select **Run scan**.
 4. Review findings by severity. Source findings include file and line locations with remediation guidance. Use **Export JSON** to save the report, or **Cancel scan** to stop and review partial results.
 
 ### What it checks
@@ -27,6 +27,9 @@ npm run dev
 | Check | Coverage |
 | --- | --- |
 | Source and configuration | Private keys, possible hardcoded credentials and service tokens, disabled TLS verification, selected risky JavaScript and Python calls, and Python debug mode |
+| Containers and deployment | Dockerfile hardening, privileged containers, host namespaces and mounts, and privilege escalation |
+| CI and infrastructure | GitHub Actions permissions and action references, Terraform public exposure settings, registry TLS settings, and NGINX configuration |
+| Browser security | Insecure resource URLs, permissive CSP directives, iframe sandbox options, and selected JavaScript DOM and storage APIs |
 | npm advisories | `package-lock.json` and `npm-shrinkwrap.json` |
 | pnpm advisories | `pnpm-lock.yaml` versions 5, 6, and 9 |
 | Python advisories | Exact version pins in `requirements*.txt` |

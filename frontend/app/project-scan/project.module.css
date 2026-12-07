@@ -79,3 +79,13 @@
   .hero, .card { padding: 20px; }
   .illustration { display: none; }
 }
+
+.checks { margin-bottom: 20px; }
+.checks summary { cursor: pointer; font: 600 19px 'Space Grotesk', sans-serif; }
+.checks summary span { margin-left: 8px; color: #a1b1c4; font: 400 13px 'DM Sans', sans-serif; }
+.checkActions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.checkGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 12px; }
+.checkGrid fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.checkGrid legend { color: var(--cyan); padding: 0 5px; }
+.checkGrid label { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; }
+.checkGrid input { accent-color: var(--cyan); flex-shrink: 0; }

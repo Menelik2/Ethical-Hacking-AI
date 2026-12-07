@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft, Code2, Download, FileSearch, FolderOpen, LockKeyhole, PackageSearch, ShieldCheck } from "lucide-react";
 import { useRef, useState, type InputHTMLAttributes } from "react";
-import { checkAdvisories, classify, FILE_LIMIT, inspect, type Dependency, type Finding } from "./scanner";
+import { checkAdvisories, classify, FILE_LIMIT, inspect, rules, type Dependency, type Finding } from "./scanner";
 import styles from "./project.module.css";
 
 type Report = {
@@ -13,13 +13,22 @@ type Report = {
   checked: number;
   totalDependencies: number;
   advisoryLookup: boolean;
+  enabledChecks: string[];
   findings: Finding[];
   warnings: string[];
 };
 const BYTE_LIMIT = 100_000_000;
 const directoryInput = { webkitdirectory: "" } as InputHTMLAttributes<HTMLInputElement>;
+const allChecks = rules.map(rule => rule.title);
+const checkGroups = new Map<string, typeof rules>();
+for (const rule of rules) {
+  const group = rule.group ?? "Core source checks";
+  const checks = checkGroups.get(group) ?? [];
+  checks.push(rule);
+  checkGroups.set(group, checks);
+}
 const ranking = { high: 0, medium: 1, review: 2 };
-const labels = { high: "High", medium: "Medium", review: "Advisory" };
+const labels = { high: "High", medium: "Medium", review: "Review" };
 
 function dependencyCoverage(report: Report) {
   if (!report.advisoryLookup) return "Dependency advisory lookup was off.";
@@ -34,6 +43,7 @@ export default function ProjectScan() {
   const folderInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [checks, setChecks] = useState(() => new Set(allChecks));
   const [advisories, setAdvisories] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
   const [filter, setFilter] = useState("all");
@@ -46,11 +56,20 @@ export default function ProjectScan() {
     setReport(null);
   }
 
+  function toggleCheck(title: string) {
+    setChecks(current => {
+      const next = new Set(current);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      return next;
+    });
+  }
+
   async function scan() {
     if (controller.current) return;
     const run = new AbortController();
     controller.current = run;
-    const results: Report = { scanned: 0, cancelled: false, skipped: 0, checked: 0, totalDependencies: 0, advisoryLookup: advisories, findings: [], warnings: [] };
+    const results: Report = { scanned: 0, cancelled: false, skipped: 0, checked: 0, totalDependencies: 0, advisoryLookup: advisories, enabledChecks: allChecks.filter(title => checks.has(title)), findings: [], warnings: [] };
     const dependencies: Dependency[] = [];
     setReport(null);
     setProgress("Reading project files…");
@@ -70,7 +89,7 @@ export default function ProjectScan() {
         bytesRead += file.size;
         const source = await file.text();
         if (run.signal.aborted) break;
-        const result = inspect(path, source);
+        const result = inspect(path, source, checks);
         for (const finding of result.findings) results.findings.push(finding);
         for (const dependency of result.dependencies) dependencies.push(dependency);
         if (result.warning) results.warnings.push(result.warning);
@@ -110,7 +129,7 @@ export default function ProjectScan() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const visible = report?.findings.filter(finding => filter === "all" || finding.severity === filter) ?? [];
+  const visible = report?.findings.filter(finding => filter === "all" || (filter === "advisory" ? Boolean(finding.advisory) : finding.severity === filter && !finding.advisory)) ?? [];
   return (
     <main className={styles.workspace}>
       <header className={styles.topbar}>
@@ -147,7 +166,7 @@ export default function ProjectScan() {
               <span><strong>Check published dependency advisories</strong><small>Sends package names and versions to OSV.</small></span>
             </label>
             <div className={styles.actions} style={{ justifyContent: "flex-start" }}>
-              <button className={styles.primary} type="button" disabled={!files.length || !!progress} onClick={scan}><FileSearch size={16}/> Run scan</button>
+              <button className={styles.primary} type="button" disabled={!files.length || !!progress || (!checks.size && !advisories)} onClick={scan}><FileSearch size={16}/> Run scan</button>
               {progress && <button type="button" onClick={() => controller.current?.abort()}>Cancel scan</button>}
             </div>
             <div className={styles.progress} role="status">{progress}</div>
@@ -155,11 +174,32 @@ export default function ProjectScan() {
 
           <aside className={styles.card}>
             <h2>Scan coverage</h2>
-            <div className={styles.coverage}><Code2 size={20}/><div><strong>Source and configuration</strong><p>Common credential patterns, disabled TLS verification, and selected risky JavaScript and Python calls.</p></div></div>
+            <div className={styles.coverage}><Code2 size={20}/><div><strong>Source and configuration</strong><p>Review source, secrets, browser settings, containers, CI, and infrastructure configuration.</p></div></div>
             <div className={styles.coverage}><PackageSearch size={20}/><div><strong>Dependency advisories</strong><p>npm lockfiles and shrinkwrap, pnpm lockfiles, and exact pins in Python requirements files. Review flagged patterns in context.</p></div></div>
             <p className={styles.note}>Up to 2,500 supported files, 2 MB per file, and 100 MB total per scan. Generated and vendor directories are skipped.</p>
           </aside>
         </div>
+
+        <details className={`${styles.card} ${styles.checks}`}>
+          <summary>Scan checks <span>{checks.size} of {allChecks.length} enabled</span></summary>
+          <div className={styles.checkActions}>
+            <button type="button" disabled={!!progress || checks.size === allChecks.length} onClick={() => setChecks(new Set(allChecks))}>Select all</button>
+            <button type="button" disabled={!!progress || !checks.size} onClick={() => setChecks(new Set())}>Clear selection</button>
+          </div>
+          <div className={styles.checkGrid}>
+            {[...checkGroups].map(([group, groupRules]) => (
+              <fieldset key={group} disabled={!!progress}>
+                <legend>{group}</legend>
+                {groupRules.map(rule => (
+                  <label key={rule.title}>
+                    <input type="checkbox" checked={checks.has(rule.title)} onChange={() => toggleCheck(rule.title)}/>
+                    {rule.title}
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+          </div>
+        </details>
 
         {report && (
           <section className={styles.card} aria-labelledby="results-title">
@@ -167,16 +207,16 @@ export default function ProjectScan() {
               <div><h2 id="results-title">Scan results</h2><p>{report.scanned} files scanned · {report.skipped} skipped · {report.findings.length} findings</p></div>
               <button type="button" onClick={download}><Download size={16}/> Export JSON</button>
             </div>
-            <p>{dependencyCoverage(report)}</p>
+            <p>{report.enabledChecks.length} source checks enabled. {dependencyCoverage(report)}</p>
             {report.warnings.length > 0 && <details className={styles.warnings}><summary>{report.warnings.length} coverage notes</summary><ul>{report.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
             {!report.findings.length && <p className={styles.note}>{report.scanned ? "No findings from the checks completed." : "No supported files could be scanned."}</p>}
             {!!report.findings.length && <>
-              <label className={styles.filter}>Show <select value={filter} onChange={event => { setFilter(event.target.value); setLimit(50); }}><option value="all">All findings</option><option value="high">High</option><option value="medium">Medium</option><option value="review">Advisory</option></select></label>
+              <label className={styles.filter}>Show <select value={filter} onChange={event => { setFilter(event.target.value); setLimit(50); }}><option value="all">All findings</option><option value="high">High</option><option value="medium">Medium</option><option value="review">Review</option><option value="advisory">Advisory</option></select></label>
               {!visible.length && <p>No findings match this filter.</p>}
               <ul className={styles.findings}>
                 {visible.slice(0, limit).map((finding, index) => (
                   <li key={index}>
-                    <span className={styles[finding.severity]}>{labels[finding.severity]}</span>
+                    <span className={styles[finding.severity]}>{finding.advisory ? "Advisory" : labels[finding.severity]}</span>
                     <div>
                       <h3>{finding.title}</h3>
                       <code>{finding.file}{finding.line ? `:${finding.line}` : ""}</code>

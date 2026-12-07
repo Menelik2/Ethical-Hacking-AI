@@ -1,4 +1,5 @@
 import { parse as parseYaml } from "yaml";
+import { additionalRules, type Rule } from "./checks";
 
 export type Severity = "high" | "medium" | "review";
 export type Finding = {
@@ -8,6 +9,7 @@ export type Finding = {
   line?: number;
   remediation: string;
   advisory?: string;
+  check?: string;
 };
 export type Dependency = { ecosystem: "npm" | "PyPI"; name: string; version: string; file: string };
 export const FILE_LIMIT = 2500;
@@ -17,8 +19,8 @@ const npmLock = /(?:^|\/)(?:package-lock|npm-shrinkwrap)\.json$/;
 const pnpmLock = /(?:^|\/)pnpm-lock\.yaml$/;
 const npmVersion = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 const excluded = /(?:^|\/)(?:\.git|node_modules|\.next|\.venv|venv|vendor|dist|build|coverage|__pycache__)(?:\/|$)/;
-const supported = /(?:\.(?:[cm]?[jt]sx?|py|json|toml|ya?ml|ini|cfg|conf|properties|pem|key|sh|tf|tfvars|html)$|(?:^|\/)(?:\.env(?:\.[^/]+)?|Dockerfile(?:\.[^/]+)?|requirements[^/]*\.txt)$)/i;
-const rules: { title: string; severity: Severity; pattern: RegExp; remediation: string; applies?: RegExp }[] = [
+const supported = /(?:\.(?:[cm]?[jt]sx?|py|json|toml|ya?ml|ini|cfg|conf|properties|pem|key|sh|tf|tfvars|html?|Dockerfile)$|(?:^|\/)(?:\.env(?:\.[^/]+)?|Dockerfile(?:\.[^/]+)?|\.npmrc|\.gitconfig|requirements[^/]*\.txt)$)/i;
+export const rules: Rule[] = [
   {
     title: "Private key material", severity: "high",
     pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/,
@@ -50,7 +52,7 @@ const rules: { title: string; severity: Severity; pattern: RegExp; remediation: 
     title: "Raw HTML insertion", severity: "medium",
     pattern: /\b(?:dangerouslySetInnerHTML\s*=|(?:innerHTML|outerHTML)\s*=(?!=))/,
     remediation: "Render text through the framework or use a maintained HTML sanitizer when rich HTML is required.",
-    applies: /\.(?:[cm]?[jt]sx?|html)$/,
+    applies: /\.(?:[cm]?[jt]sx?|html?|Dockerfile)$/,
   },
   {
     title: "Python shell invocation", severity: "medium",
@@ -64,6 +66,7 @@ const rules: { title: string; severity: Severity; pattern: RegExp; remediation: 
     remediation: "Disable debug mode in production and use structured logs for diagnostics.",
     applies: /\.py$/,
   },
+  ...additionalRules,
 ];
 
 export function classify(path: string, size: number) {
@@ -129,7 +132,7 @@ function projectPackageName(path: string, legacy: boolean, explicitName?: string
   return typeof name === "string" && /^(?:@[\w.-]+\/)?[\w.-]+$/.test(name) ? name : null;
 }
 
-export function inspect(file: string, source: string) {
+export function inspect(file: string, source: string, selected?: ReadonlySet<string>) {
   const findings: Finding[] = [];
   let dependencies: Dependency[] = [];
   let warning: string | undefined;
@@ -139,14 +142,15 @@ export function inspect(file: string, source: string) {
     warning = `Could not read dependencies from ${file}.`;
   }
   if (!npmLock.test(file) && !pnpmLock.test(file)) {
+    const applicable = rules.filter(rule => (!selected || selected.has(rule.title)) && (!rule.applies || rule.applies.test(file)));
     for (const [index, line] of source.split(/\r?\n/).entries()) {
       if (/^\s*(?:#|\/\/|<!--)/.test(line)) continue;
-      for (const rule of rules) {
-        const match = (!rule.applies || rule.applies.test(file)) && rule.pattern.exec(line);
+      for (const rule of applicable) {
+        const match = rule.pattern.exec(line);
         if (!match) continue;
         const value = match[1] ?? match[2];
         if (value && /^(?:example|placeholder|change[_-]?me|your[_-]|replace[_-]?me|process\.env\.|\$\{|<)/i.test(value)) continue;
-        findings.push({ title: rule.title, severity: rule.severity, file, line: index + 1, remediation: rule.remediation });
+        findings.push({ title: rule.title, severity: rule.severity, check: rule.title, file, line: index + 1, remediation: rule.remediation });
       }
     }
   }
