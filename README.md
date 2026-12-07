@@ -19,7 +19,7 @@ FastAPI application
        |-- Domain verification service (DNS TXT challenge)
        |-- Target policy / public-IP validation
        |-- Durable scan queue (PostgreSQL)
-       |-- Separate worker process (TLS + headers only)
+       |-- Separate worker process (bounded HTTPS GET crawl)
        |-- Scan result store
        |-- AI Security Copilot (provider adapter; evidence-only context)
 ```
