@@ -2,14 +2,27 @@
 
 Ethical Hacking AI is a defensive security workspace for developers, learners, and authorized security teams.
 
-| What you want to check | Where to start |
+| Tool | Install needed |
 | --- | --- |
-| A local project for risky source patterns and published dependency advisories | [Project Scanner](#project-scanner) |
-| A website you control for TLS, response headers, cookies, and other observable security indicators | [Verified website assessments](#verified-website-assessments) |
+| [Project Scanner](#project-scanner) for local files and dependency advisories | Frontend |
+| [Function Reviewer](#function-reviewer) for JavaScript and TypeScript snippets | Frontend |
+| [HackerOne report drafts](#hackerone-report-drafts) and captured HTTP evidence | Frontend |
+| [Verified URL Inspector](#verified-url-inspector) for a website you control | Full app |
 
-## Project Scanner
+## Install
 
-Use Node.js 20 (the version used in CI) and npm. From a checkout of this repository, start the frontend:
+### Clone the repository
+
+Install Git, Node.js 20, and npm. Node.js 20 is the version used in CI.
+
+```bash
+git clone https://github.com/Menelik2/Ethical-Hacking-AI.git
+cd Ethical-Hacking-AI
+```
+
+### Start the frontend
+
+From the repository root, run these commands and keep the terminal open:
 
 ```bash
 cd frontend
@@ -17,12 +30,39 @@ npm install
 npm run dev
 ```
 
+Open [http://localhost:3000](http://localhost:3000). The [Project Scanner](http://localhost:3000/project-scan), [Function Reviewer](http://localhost:3000/code-review), and [HackerOne report editor](http://localhost:3000/bug-report) work without a server or account.
+
+### Start the full app
+
+For sign-in, saved assessments, and the Verified URL Inspector, also install Docker with Compose v2 and Python 3. In a second terminal at the repository root, create the local configuration on a fresh checkout:
+
+```bash
+cp backend/.env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48)); print(secrets.token_urlsafe(32))"
+```
+
+In the root `.env`, set `JWT_SECRET` to the first generated value and `POSTGRES_PASSWORD` to the second. Keep `COOKIE_SECURE=false` for local HTTP. On PowerShell, use `Copy-Item backend/.env.example .env` and `py -3` in place of `python3`.
+
+```bash
+docker compose up --build -d
+docker compose ps
+curl -fsS http://localhost:8000/health
+```
+
+Compose starts PostgreSQL, the FastAPI service, the scan worker, and its egress proxy. Wait for [the API health endpoint](http://localhost:8000/health) to return `"status":"ok"` and for the worker to be running. Use `localhost` in both the dashboard and API URLs so session cookies work. If you need to set the API URL explicitly, create `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000` and restart the frontend.
+
+Open [the dashboard](http://localhost:3000) and create an account with a password of at least 12 characters. For startup or queue issues, check `docker compose logs --tail=50 api worker egress-proxy`. To stop, press Ctrl+C in the frontend terminal and run `docker compose down` from the repository root. The PostgreSQL volume retains your accounts and scans.
+
+## How to use
+
+### Project Scanner
+
 1. Open [http://localhost:3000/project-scan](http://localhost:3000/project-scan), or choose **Open Project Scanner** on the dashboard sign-in page.
 2. Choose a project folder or individual files. Local checks run in your browser and require no account or backend.
 3. Open **Scan checks** to search the 57 source and configuration checks, select individual checks or the visible checks in a category, or keep the default selection. Optionally enable **Check published dependency advisories**, then select **Run scan**.
 4. Review findings by severity. Source findings include file and line locations with remediation guidance. Use **Export JSON** to save the report, **Export SARIF** for compatible code-scanning tools, or **Cancel scan** to stop and review partial results.
 
-### What it checks
+#### What it checks
 
 | Check | Coverage |
 | --- | --- |
@@ -38,15 +78,21 @@ Source contents stay in your browser, and reports omit matched credential values
 
 Each run examines up to 2,500 supported files, with limits of 2 MB per file and 100 MB total. Dependency lookup checks up to 3,000 unique package versions. Common dependency and build directories are skipped. Open **File and check coverage** to see how many files each enabled check inspected and why files were skipped. The JSON export includes the same counts. Coverage notes flag incomplete advisory lookups. Source findings are heuristic and need manual review in context.
 
-## Function Reviewer
+### Function Reviewer
 
 Open [the Function Reviewer](http://localhost:3000/code-review) from Project Scanner and paste a JavaScript, TypeScript, JSX, or TSX snippet. It parses up to 100,000 characters locally and reports selected risks and logic errors, including async callbacks passed to `forEach`, assignments in conditions, returns in `finally`, raw HTML insertion, and disabled TLS verification. Select a finding’s line to highlight it in the editor, or export finding metadata as JSON. The checks are syntax-based and need review in context.
 
-## Verified website assessments
+### Verified URL Inspector
 
-Start the [backend services](#run-locally) and frontend, then open [http://localhost:3000](http://localhost:3000). Sign in, open **Verified URL Inspector**, and paste a public HTTPS page URL. If the domain is new, publish the DNS TXT record shown in the dashboard and verify ownership. A full URL inspects only that page. Enter a bare hostname to run the bounded site assessment, which also inventories a discovered OpenAPI specification. Review coverage and findings in scan history when the worker finishes. Expand a finding to see the evidence and remediation. Use a direct URL on HTTPS port 443 without credentials, query parameters, or fragments. URL inspections make one request to the submitted page, with redirects and links outside the inspection. Passive findings cover unavailable and failing pages, HTML framing policy, cookie attributes and shared caching, and password form configuration.
+1. Start [the full app](#start-the-full-app) and sign in to the dashboard.
+2. Under **Verified URL Inspector**, enter a public HTTPS URL such as `https://example.com/docs` on a domain you control, then select **Start assessment**. A full URL inspects one page. A bare hostname starts a bounded site assessment that can also inventory an OpenAPI specification.
+3. For a new domain, add the displayed TXT record to its DNS settings. Once it resolves, select **Verify and inspect**. Previously verified domains can start an assessment directly.
+4. When the worker finishes, expand a finding to see observations and suggested remediation. For pending jobs, select the assessment in **Assessment history** to refresh its status.
+5. Use **Download PDF** or **Export JSON** to save the completed assessment. Use **Draft HackerOne report** inside a finding to carry its evidence into the editor.
 
-## HackerOne report drafts
+Use a direct HTTPS URL on port 443 without credentials, query parameters, or a fragment. Single-page inspections collect TLS, header, cookie, and HTML observations from the submitted page. Redirects and linked pages are outside the scope of that inspection.
+
+### HackerOne report drafts
 
 Open [the report workspace](http://localhost:3000/bug-report) to document your own evidence. From the signed-in dashboard, choose **New report draft** or expand a verified website finding and choose **Draft HackerOne report** to bring over its observation and remediation. Add the program name, affected asset, steps you performed, and impact you confirmed. Review the program scope and remove sensitive data before submitting.
 
@@ -86,37 +132,34 @@ FastAPI application
 
 ## Configure the AI Copilot
 
-Copy `backend/.env.example` to your local environment configuration and set `AI_API_KEY`. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. These values must be configured in the backend runtime only; never put provider keys in frontend variables or commit real secrets. See [AI Copilot setup](docs/AI_COPILOT.md).
+Set `AI_API_KEY` in the root `.env` for Docker Compose or in `backend/.env` for the standalone API. Optionally set `AI_BASE_URL` and `AI_MODEL` for an OpenAI-compatible provider. Apply the change with `docker compose up -d api` or restart the standalone API. Keep the provider key in the backend configuration and out of Git. [AI Copilot setup](docs/AI_COPILOT.md)
 
 ## Accounts and database
 
 The API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.
 
-For local PostgreSQL development, copy `backend/.env.example` to the repository root as `.env` for Docker Compose (or to `backend/.env` when running the API directly), then replace `JWT_SECRET` with a generated secret (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) and set a strong `POSTGRES_PASSWORD`. Run `docker compose up --build` to start PostgreSQL, the API, the isolated scan worker, and its restricted egress proxy; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.
+The [full app installation](#start-the-full-app) runs the API and worker against the same PostgreSQL database. Use `COOKIE_SECURE=true` when serving the API over HTTPS.
 
-## Run locally
+## Standalone API for development
 
-### Standalone API for development
-
-Use Docker Compose as described under [Accounts and database](#accounts-and-database) to run the API and scan worker together. To run the API separately for development:
+For API development, use Python 3.12 and SQLite. From the repository root, create a backend-local configuration on a fresh checkout:
 
 ```bash
 cd backend
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+cp .env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-### Frontend
+Set `JWT_SECRET` in `backend/.env` to the generated value, then start the API:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local` if needed; use the same hostname (`localhost`) in the frontend URL and API URL so browser session cookies work.
+On PowerShell, activate with `.venv\Scripts\Activate.ps1`. Open [the local API docs](http://localhost:8000/docs) to exercise the API. Use the [full app installation](#start-the-full-app) to run queued website assessments through the isolated worker.
 
 ## Current status
 
