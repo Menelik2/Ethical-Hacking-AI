@@ -107,10 +107,12 @@ def execute_scan(scan_id: str, hostname: str) -> None:
             scan.status = "completed"
             scan.result_json = result
             scan.completed_at = now_utc()
+            record_audit(db, scan.user_id, "scan.completed", "scan", scan_id, {"finding_count": len(result.get("findings", []))})
         except Exception as exc:
             scan.status = "failed"
             scan.error = type(exc).__name__
             scan.completed_at = now_utc()
+            record_audit(db, scan.user_id, "scan.failed", "scan", scan_id, {"error_type": type(exc).__name__})
         db.commit()
 
 
@@ -162,7 +164,9 @@ def me(user: User = Depends(get_current_user)):
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
+def logout(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    record_audit(db, user.id, "account.logout", "user", str(user.id))
+    db.commit()
     response.delete_cookie("ehai_session", path="/", httponly=True, samesite="lax")
     return {"logged_out": True}
 
