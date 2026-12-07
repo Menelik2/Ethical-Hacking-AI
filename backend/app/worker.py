@@ -60,6 +60,7 @@ def recover_stale_scans() -> int:
                     completed_at=now_utc() if next_status in {"failed", "cancelled"} else None,
                     error="Worker lease expired" if next_status == "failed" else None,
                 )
+                .execution_options(synchronize_session=False)
             ).rowcount
             if changed:
                 recovered += 1
