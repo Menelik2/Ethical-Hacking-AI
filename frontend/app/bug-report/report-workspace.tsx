@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Clipboard, Download, X } from "lucide-react";
 import { formatBugReport, redactCommonSecrets, type BugReportDraft } from "./report";
+import HttpEvidenceTools from "./http-evidence-tools";
 import styles from "./report.module.css";
 
 export type ReportSource = {
@@ -12,6 +13,8 @@ export type ReportSource = {
   evidence: string;
   remediation?: string;
 };
+
+const EVIDENCE_LIMIT = 12000;
 
 type Props = { source: ReportSource | null; onClose?: () => void };
 
@@ -43,6 +46,16 @@ export default function ReportWorkspace({ source, onClose }: Props) {
     setPrivacyReviewed(false);
     if (field === "program" || field === "asset") setScopeReviewed(false);
     setStatus("");
+  }
+
+  function appendEvidence(summary: string) {
+    const existing = draft.evidence.trimEnd();
+    const entry = "Review of supplied HTTP responses\n" + summary;
+    if (existing.includes(entry)) return "This summary is already in the draft.";
+    const next = existing ? existing + "\n\n" + entry : entry;
+    if (next.length > EVIDENCE_LIMIT) return "The evidence field is full. Shorten it before adding the summary.";
+    edit("evidence", next);
+    return "Summary added to observed evidence.";
   }
 
   function redact() {
@@ -94,8 +107,9 @@ export default function ReportWorkspace({ source, onClose }: Props) {
           <label>Program name<input value={draft.program} onChange={event => edit("program", event.target.value)} maxLength={200}/></label>
           <label>Affected asset<input value={draft.asset} onChange={event => edit("asset", event.target.value)} maxLength={500}/></label>
           <label>Observed behavior and evidence
-            <textarea value={draft.evidence} onChange={event => edit("evidence", event.target.value)} rows={4} maxLength={12000}/>
+            <textarea value={draft.evidence} onChange={event => edit("evidence", event.target.value)} rows={4} maxLength={EVIDENCE_LIMIT}/>
           </label>
+          <HttpEvidenceTools onAppend={appendEvidence}/>
           <label>Steps you performed
             <textarea value={draft.validation} onChange={event => edit("validation", event.target.value)} rows={4} maxLength={8000}/>
           </label>

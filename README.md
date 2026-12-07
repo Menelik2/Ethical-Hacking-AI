@@ -46,6 +46,8 @@ Start the [backend services](#run-locally) and frontend, then open [http://local
 
 Open [the report workspace](http://localhost:3000/bug-report) to document your own evidence. From the signed-in dashboard, choose **New report draft** or expand a verified website finding and choose **Draft HackerOne report** to bring over its observation and remediation. Add the program name, affected asset, steps you performed, and impact you confirmed. Review the program scope and remove sensitive data before submitting.
 
+Open **HTTP response evidence tools** to review a captured response or compare two captured responses. The browser checks the supplied headers locally and can add observations to the draft. The summary omits raw header values and response bodies. It describes the samples you supplied, so record the actual test context and confirmed impact separately.
+
 The workspace offers common-secret redaction, a Markdown preview, and copy and download actions. Review the draft manually because automatic redaction covers common patterns. Draft edits stay in the browser tab until you leave or close the editor. Submit the reviewed report through the program's authorized reporting channel.
 
 ## Safety model
