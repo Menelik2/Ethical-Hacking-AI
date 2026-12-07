@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import os
 import re
 import uuid
@@ -9,9 +10,13 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import Request
 from pydantic import BaseModel, Field
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,7 +25,7 @@ load_dotenv()
 from .ai import ask_copilot
 from .auth import create_access_token, get_current_user, hash_password, verify_password, validate_auth_config
 from .db import SessionLocal, get_db, init_db
-from .models import DomainChallenge, Scan, User, VerifiedDomain, now_utc
+from .models import AuditEvent, DomainChallenge, Scan, User, VerifiedDomain, now_utc
 from .scanner import run_passive_assessment
 from .security import issue_challenge, normalize_hostname, resolve_public_addresses, verify_dns_challenge
 
@@ -69,6 +74,16 @@ class ScanRequest(BaseModel):
 class CopilotRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     scan_id: str | None = Field(default=None, max_length=36)
+
+
+def record_audit(db: Session, user_id: int | None, event_type: str, resource_type: str | None = None, resource_id: str | None = None, details: dict | None = None) -> None:
+    db.add(AuditEvent(
+        user_id=user_id,
+        event_type=event_type,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        details_json=details or {},
+    ))
 
 
 def public_user(user: User) -> dict:
@@ -307,3 +322,66 @@ def get_scan(scan_id: str, user: User = Depends(get_current_user), db: Session =
         "created_at": scan.created_at.isoformat() if scan.created_at else None,
         "completed_at": scan.completed_at.isoformat() if scan.completed_at else None,
     }
+
+@app.get("/api/audit/me")
+def list_my_audit_events(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.user_id == user.id)
+        .order_by(AuditEvent.created_at.desc())
+        .limit(100)
+    ).all()
+    return [{
+        "id": row.id,
+        "event_type": row.event_type,
+        "resource_type": row.resource_type,
+        "resource_id": row.resource_id,
+        "details": row.details_json,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]
+
+
+@app.get("/api/scans/{scan_id}/report.pdf")
+def download_scan_report(scan_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    scan = db.scalar(select(Scan).where(Scan.id == scan_id, Scan.user_id == user.id))
+    if scan is None:
+        raise HTTPException(status_code=404, detail="Scan not found.")
+    if scan.status != "completed" or not scan.result_json:
+        raise HTTPException(status_code=409, detail="A completed scan is required to create a report.")
+
+    result = scan.result_json
+    buffer = io.BytesIO()
+    document = SimpleDocTemplate(buffer, pagesize=A4, title=f"Security assessment - {scan.hostname}")
+    styles = getSampleStyleSheet()
+    story = [
+        Paragraph("Ethical Hacking AI — Security Assessment", styles["Title"]),
+        Paragraph(f"Target: {scan.hostname}", styles["Heading2"]),
+        Paragraph(f"Assessment date: {scan.completed_at.isoformat() if scan.completed_at else 'Unknown'}", styles["Normal"]),
+        Spacer(1, 14),
+        Paragraph("Executive summary", styles["Heading2"]),
+    ]
+    summary = result.get("summary") or {}
+    summary_rows = [["Metric", "Count"]] + [[key.title(), str(summary.get(key, 0))] for key in ("total", "critical", "high", "medium", "low")]
+    summary_table = Table(summary_rows, hAlign="LEFT")
+    summary_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183344")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#aab7c4")),
+        ("PADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.extend([summary_table, Spacer(1, 14), Paragraph("Findings", styles["Heading2"])])
+    for finding in result.get("findings", [])[:100]:
+        story.append(Paragraph(str(finding.get("title", "Finding"))[:300], styles["Heading3"]))
+        story.append(Paragraph(f"Severity: {str(finding.get('severity', 'Unknown'))[:30]}", styles["Normal"]))
+        story.append(Paragraph(f"Evidence: {str(finding.get('evidence', 'Not provided'))[:1000]}", styles["BodyText"]))
+        story.append(Paragraph(f"Remediation: {str(finding.get('remediation', 'Review manually'))[:1000]}", styles["BodyText"]))
+        story.append(Spacer(1, 8))
+    story.append(Spacer(1, 10))
+    story.append(Paragraph("Scope: Passive HTTPS/TLS and response-header checks only. This report is not proof that the target is free of vulnerabilities.", styles["Italic"]))
+    document.build(story)
+    buffer.seek(0)
+    record_audit(db, user.id, "report.downloaded", "scan", scan_id)
+    db.commit()
+    return StreamingResponse(buffer, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="security-assessment-{scan_id}.pdf"'
+    })
