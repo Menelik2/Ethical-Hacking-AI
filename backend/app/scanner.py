@@ -20,9 +20,9 @@ SECURITY_HEADERS = {
 def build_http_request(hostname: str) -> bytes:
     """Build a minimal HTTP/1.1 request with real CRLF line endings."""
     request = (
-        f"GET / HTTP/1.1\\r\\nHost: {hostname}\\r\\n"
-        "User-Agent: EthicalHackingAI/0.1 (+authorized passive assessment)\\r\\n"
-        "Accept: */*\\r\\nConnection: close\\r\\n\\r\\n"
+        f"GET / HTTP/1.1\r\nHost: {hostname}\r\n"
+        "User-Agent: EthicalHackingAI/0.1 (+authorized passive assessment)\r\n"
+        "Accept: */*\r\nConnection: close\r\n\r\n"
     )
     return request.encode("ascii")
 
