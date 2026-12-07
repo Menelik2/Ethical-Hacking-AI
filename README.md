@@ -20,7 +20,7 @@ npm run dev
 1. Open [http://localhost:3000/project-scan](http://localhost:3000/project-scan), or choose **Open Project Scanner** on the dashboard sign-in page.
 2. Choose a project folder or individual files. Local checks run in your browser and require no account or backend.
 3. Open **Scan checks** to search the 57 source and configuration checks, select individual checks or the visible checks in a category, or keep the default selection. Optionally enable **Check published dependency advisories**, then select **Run scan**.
-4. Review findings by severity. Source findings include file and line locations with remediation guidance. Use **Export JSON** to save the report, or **Cancel scan** to stop and review partial results.
+4. Review findings by severity. Source findings include file and line locations with remediation guidance. Use **Export JSON** to save the report, **Export SARIF** for compatible code-scanning tools, or **Cancel scan** to stop and review partial results.
 
 ### What it checks
 
@@ -34,7 +34,7 @@ npm run dev
 | pnpm advisories | `pnpm-lock.yaml` versions 5, 6, and 9 |
 | Python advisories | Exact version pins in `requirements*.txt` |
 
-Source contents stay in your browser, and reports omit matched credential values. If you enable advisory lookup, the browser sends package names, versions, and ecosystems to [OSV](https://osv.dev/). Reports include advisory IDs and lookup coverage.
+Source contents stay in your browser, and reports omit matched credential values. SARIF 2.1.0 includes rule IDs, file locations, and remediation guidance. Select the repository root folder to preserve repository-relative paths for code review. If you enable advisory lookup, the browser sends package names, versions, and ecosystems to [OSV](https://osv.dev/). Reports include advisory IDs and lookup coverage.
 
 Each run examines up to 2,500 supported files, with limits of 2 MB per file and 100 MB total. Dependency lookup checks up to 3,000 unique package versions. Common dependency and build directories are skipped. Open **File and check coverage** to see how many files each enabled check inspected and why files were skipped. The JSON export includes the same counts. Coverage notes flag incomplete advisory lookups. Source findings are heuristic and need manual review in context.
 

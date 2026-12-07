@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, Code2, Download, FileSearch, FolderOpen, LockKeyhole, PackageSearch, ShieldCheck } from "lucide-react";
 import { useRef, useState, type InputHTMLAttributes } from "react";
 import { checkAdvisories, fileExclusion, FILE_LIMIT, inspect, rules, type Dependency, type Finding } from "./scanner";
+import { toSarif } from "./sarif";
 import styles from "./project.module.css";
 
 const skipLabels = {
@@ -17,6 +18,7 @@ const skipLabels = {
 
 type Report = {
   scanned: number;
+  projectFolder?: string;
   cancelled: boolean;
   skipped: number;
   checked: number;
@@ -84,7 +86,9 @@ export default function ProjectScan() {
     const run = new AbortController();
     controller.current = run;
     const enabledChecks = allChecks.filter(title => checks.has(title));
+    const projectFolder = files[0]?.webkitRelativePath.split("/")[0] || undefined;
     const results: Report = {
+      projectFolder,
       scanned: 0, cancelled: false, skipped: 0, checked: 0, totalDependencies: 0,
       advisoryLookup: advisories, enabledChecks, findings: [], warnings: [],
       checkCoverage: Object.fromEntries(enabledChecks.map(title => [title, 0])),
@@ -144,12 +148,13 @@ export default function ProjectScan() {
     setProgress("");
   }
 
-  function download() {
+  function download(format: "json" | "sarif") {
     if (!report) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const data = format === "sarif" ? toSarif(report) : report;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "project-security-report.json";
+    link.download = `project-security-report.${format}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -250,7 +255,10 @@ export default function ProjectScan() {
           <section className={styles.card} aria-labelledby="results-title">
             <div className={styles.resultsHeader}>
               <div><h2 id="results-title">Scan results</h2><p>{report.scanned} files scanned · {report.skipped} skipped · {report.findings.length} findings</p></div>
-              <button type="button" onClick={download}><Download size={16}/> Export JSON</button>
+              <div className={styles.actions}>
+                <button type="button" onClick={() => download("json")}><Download size={16}/> Export JSON</button>
+                <button type="button" onClick={() => download("sarif")}><Download size={16}/> Export SARIF</button>
+              </div>
             </div>
             <p>{report.enabledChecks.length} source checks enabled. {dependencyCoverage(report)}</p>
             {(report.enabledChecks.length > 0 || report.skipped > 0) && (
