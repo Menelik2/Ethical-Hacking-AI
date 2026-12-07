@@ -17,6 +17,16 @@ SECURITY_HEADERS = {
 }
 
 
+def build_http_request(hostname: str) -> bytes:
+    """Build a minimal HTTP/1.1 request with real CRLF line endings."""
+    request = (
+        f"GET / HTTP/1.1\\r\\nHost: {hostname}\\r\\n"
+        "User-Agent: EthicalHackingAI/0.1 (+authorized passive assessment)\\r\\n"
+        "Accept: */*\\r\\nConnection: close\\r\\n\\r\\n"
+    )
+    return request.encode("ascii")
+
+
 def run_passive_assessment(hostname: str) -> dict:
     # Resolve once, reject any non-public answer, then connect to that exact IP.
     # This avoids a second hostname resolution between validation and connection.
@@ -48,12 +58,7 @@ def run_passive_assessment(hostname: str) -> dict:
                         "remediation": "Renew the certificate and automate renewal monitoring.",
                     })
 
-                request = (
-                    f"GET / HTTP/1.1\\r\\nHost: {hostname}\\r\\n"
-                    "User-Agent: EthicalHackingAI/0.1 (+authorized passive assessment)\\r\\n"
-                    "Accept: */*\\r\\nConnection: close\\r\\n\\r\\n"
-                )
-                connection.sendall(request.encode("ascii"))
+                connection.sendall(build_http_request(hostname))
                 response = http.client.HTTPResponse(connection)
                 response.begin()
                 status = response.status
