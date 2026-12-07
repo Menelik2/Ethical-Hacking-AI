@@ -128,7 +128,8 @@ def health():
 
 
 @app.post("/api/auth/register", status_code=201)
-def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
+def register(payload: RegisterRequest, response: Response, request: Request, db: Session = Depends(get_db)):
+    enforce_rate_limit(db, f"register:{request.client.host if request.client else 'unknown'}", 5, 3600)
     email = payload.email.strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
@@ -140,19 +141,21 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     db.refresh(user)
     record_audit(db, user.id, "account.registered", "user", str(user.id))
     db.commit()
-    record_audit(db, user.id, "account.login", "user", str(user.id))
-    db.commit()
     token = create_access_token(user.id)
     response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")
     return {"user": public_user(user)}
 
 
 @app.post("/api/auth/login")
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, response: Response, request: Request, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    enforce_rate_limit(db, f"login:{client_ip}:{email}", 8, 900)
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    record_audit(db, user.id, "account.login", "user", str(user.id))
+    db.commit()
     token = create_access_token(user.id)
     response.set_cookie("ehai_session", token, httponly=True, secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax", max_age=43200, path="/")
     return {"user": public_user(user)}
@@ -182,6 +185,7 @@ async def copilot_chat(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    enforce_rate_limit(db, f"copilot:{user.id}", 30, 3600)
     scan_result = None
     if payload.scan_id:
         scan = db.scalar(select(Scan).where(Scan.id == payload.scan_id, Scan.user_id == user.id))
@@ -218,6 +222,7 @@ def list_targets(user: User = Depends(get_current_user), db: Session = Depends(g
 
 @app.post("/api/targets/challenge")
 def create_target_challenge(payload: TargetRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    enforce_rate_limit(db, f"challenge:{user.id}", 10, 3600)
     try:
         hostname = normalize_hostname(payload.hostname)
         resolve_public_addresses(hostname)
@@ -292,6 +297,7 @@ def start_scan(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    enforce_rate_limit(db, f"scan:{user.id}", 10, 3600)
     try:
         hostname = normalize_hostname(payload.hostname)
     except ValueError as exc:
