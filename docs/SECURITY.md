@@ -7,7 +7,7 @@ Ethical Hacking AI is intended for defensive testing of systems the operator own
 - A domain must pass DNS TXT ownership verification before assessment.
 - Only the verified hostname is in scope.
 - The initial scanner uses a fixed HTTPS request and does not follow redirects.
-- Current assessment is non-destructive: bounded same-origin HTTPS GET crawling and response inspection only. No form submission, login attempts, state-changing methods, fuzzing, or exploit payloads are enabled.
+- Current assessment is non-destructive: bounded same-origin HTTPS GET crawling and response inspection only. No form submission, login attempts, state-changing methods, fuzzing, or exploit payloads are enabled. The scanner may request a small fixed set of same-origin OpenAPI/Swagger JSON documentation paths using GET only; it parses schemas locally and never calls documented API operations.
 - Private, loopback, link-local, reserved, multicast, and unspecified IP ranges are blocked.
 
 ## Not included
