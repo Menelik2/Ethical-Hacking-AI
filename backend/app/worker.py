@@ -5,7 +5,11 @@ import os
 import socket
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from sqlalchemy import select, update
 
@@ -16,6 +20,58 @@ from .scanner import run_passive_assessment
 WORKER_ID = f"{socket.gethostname()}:{uuid.uuid4().hex[:12]}"
 POLL_SECONDS = max(1, int(os.getenv("WORKER_POLL_SECONDS", "2")))
 MAX_ATTEMPTS = 2
+STALE_CLAIM_SECONDS = max(60, int(os.getenv("WORKER_STALE_CLAIM_SECONDS", "600")))
+
+
+
+def recover_stale_scans() -> int:
+    """Release jobs whose worker lease expired; terminally fail exhausted jobs."""
+    cutoff = now_utc() - timedelta(seconds=STALE_CLAIM_SECONDS)
+    recovered = 0
+    with SessionLocal() as db:
+        stale = db.scalars(
+            select(Scan).where(
+                Scan.status == "running",
+                Scan.claimed_at.is_not(None),
+                Scan.claimed_at < cutoff,
+            )
+        ).all()
+        for scan in stale:
+            # Compare-and-set protects against a worker completing between
+            # selection and update. A lease is deliberately much longer than
+            # the scanner's bounded socket operations.
+            next_status = (
+                "cancelled" if scan.cancel_requested
+                else "queued" if scan.attempt_count < MAX_ATTEMPTS
+                else "failed"
+            )
+            changed = db.execute(
+                update(Scan)
+                .where(
+                    Scan.id == scan.id,
+                    Scan.status == "running",
+                    Scan.claimed_at < cutoff,
+                    Scan.worker_id == scan.worker_id,
+                )
+                .values(
+                    status=next_status,
+                    worker_id=None,
+                    claimed_at=None,
+                    completed_at=now_utc() if next_status in {"failed", "cancelled"} else None,
+                    error="Worker lease expired" if next_status == "failed" else None,
+                )
+            ).rowcount
+            if changed:
+                recovered += 1
+                db.add(AuditEvent(
+                    user_id=scan.user_id,
+                    event_type="scan.worker_lease_expired",
+                    resource_type="scan",
+                    resource_id=scan.id,
+                    details_json={"next_status": next_status, "attempt": scan.attempt_count},
+                ))
+        db.commit()
+    return recovered
 
 
 def claim_next_scan() -> str | None:
@@ -106,6 +162,7 @@ def process_scan(scan_id: str) -> None:
 
 def run_forever() -> None:
     while True:
+        recover_stale_scans()
         scan_id = claim_next_scan()
         if scan_id is None:
             time.sleep(POLL_SECONDS)
