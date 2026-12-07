@@ -73,7 +73,7 @@ See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md)
 
 ## Migrations, audit trail and reports
 
-The API applies Alembic migrations at startup; Compose waits for the API health check before starting the worker. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
+The API applies Alembic migrations at startup; Compose waits for the API health check before starting the worker. Legacy create-all databases receive any missing baseline tables, are stamped at the pre-queue migration baseline, and then receive the queue migration. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
 
 Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf`. The endpoint verifies scan ownership and records report downloads. Reports summarize only the passive checks performed; they are not a guarantee that an application is vulnerability-free.
 
