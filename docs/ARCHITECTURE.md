@@ -15,12 +15,13 @@ Serve two audiences from one product:
 5. **Persistence and queue:** SQLAlchemy stores accounts, DNS challenges, verified domains, scans, audit events, and rate-limit buckets. PostgreSQL is the supported multi-process queue database; SQLite remains useful for local API development. Alembic migrations run at API startup; the Compose worker waits for the API health check before connecting. Scan jobs are claimed with a conditional database update so concurrent workers cannot claim the same queued row. Scan records expose attempt count and cancellation state. Workers periodically recover expired claims: jobs with attempts remaining are requeued, while exhausted or cancellation-requested jobs become terminal. The default lease timeout is ten minutes.
 6. **AI Security Copilot:** backend-only OpenAI-compatible provider adapter receives the question plus bounded scan findings and numeric summary fields. It never receives credentials, cookies, request headers, or response bodies. Model output is advisory; the model has no tools and cannot change scan scope or execute actions.
 
-## Initial assessment checks
+## Current non-destructive assessment checks
 
-- HTTPS endpoint availability.
-- TLS certificate subject, issuer, expiry, and validity.
-- Presence and basic quality of security headers: HSTS, CSP, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy.
-- Evidence and remediation guidance for each finding.
+- Bounded same-origin HTTPS GET crawl (12 pages by default, maximum 25); no redirect following or external-origin requests.
+- TLS protocol, cipher, and certificate expiry metadata.
+- HTTP security headers, observed wildcard CORS, unsafe CSP directives, server banner disclosure, and Set-Cookie security attributes.
+- HTML observations for mixed-content references, form actions, and password forms; no form submissions or credential handling.
+- Evidence, severity, coverage metadata, and remediation guidance. These checks do not establish whether business-logic, access-control, or injection vulnerabilities exist.
 
 ## Security invariants
 
@@ -46,4 +47,4 @@ PostgreSQL-backed queue, separate restricted Compose worker, atomic job claiming
 Provider-configurable chat-completions adapter, evidence-bounded context, defensive system policy, dashboard chat UI, and configuration documentation. Production still requires user authentication, usage quotas, provider cost controls, and evaluation of model outputs.
 
 ### M5 — Reporting and integrations
-PDF/JSON reports, scheduled assessments, notifications, and CI integration for owned applications.
+PDF and JSON reports are implemented. Next: scheduled assessments, notifications, CI integration, authenticated testing with explicit test accounts, and deeper controlled test modules.
