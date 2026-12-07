@@ -100,3 +100,12 @@
   gap: 5px; color: #a1b1c4; font-size: 12px; padding: 3px 0 8px;
 }
 .groupControl button { padding: 4px 7px; font-size: 12px; }
+
+.reportCoverage { margin: 12px 0; color: var(--text); }
+.reportCoverage summary { cursor: pointer; color: var(--cyan); }
+.reportCoverage table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.reportCoverage th, .reportCoverage td {
+  padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left;
+}
+.reportCoverage tbody th { font-weight: 400; }
+.reportCoverage th:last-child, .reportCoverage td:last-child { text-align: right; }

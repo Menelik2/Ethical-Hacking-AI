@@ -3,8 +3,17 @@
 import Link from "next/link";
 import { ArrowLeft, Code2, Download, FileSearch, FolderOpen, LockKeyhole, PackageSearch, ShieldCheck } from "lucide-react";
 import { useRef, useState, type InputHTMLAttributes } from "react";
-import { checkAdvisories, classify, FILE_LIMIT, inspect, rules, type Dependency, type Finding } from "./scanner";
+import { checkAdvisories, fileExclusion, FILE_LIMIT, inspect, rules, type Dependency, type Finding } from "./scanner";
 import styles from "./project.module.css";
+
+const skipLabels = {
+  excludedDirectory: "Excluded directory",
+  unsupportedType: "Unsupported file type",
+  fileTooLarge: "Over the per-file size limit",
+  scanLimit: "Scan file or size limit",
+  readError: "Could not read or inspect",
+  cancelled: "Unprocessed after cancellation",
+};
 
 type Report = {
   scanned: number;
@@ -14,6 +23,8 @@ type Report = {
   totalDependencies: number;
   advisoryLookup: boolean;
   enabledChecks: string[];
+  checkCoverage: Record<string, number>;
+  skippedByReason: Record<keyof typeof skipLabels, number>;
   findings: Finding[];
   warnings: string[];
 };
@@ -72,20 +83,29 @@ export default function ProjectScan() {
     if (controller.current) return;
     const run = new AbortController();
     controller.current = run;
-    const results: Report = { scanned: 0, cancelled: false, skipped: 0, checked: 0, totalDependencies: 0, advisoryLookup: advisories, enabledChecks: allChecks.filter(title => checks.has(title)), findings: [], warnings: [] };
+    const enabledChecks = allChecks.filter(title => checks.has(title));
+    const results: Report = {
+      scanned: 0, cancelled: false, skipped: 0, checked: 0, totalDependencies: 0,
+      advisoryLookup: advisories, enabledChecks, findings: [], warnings: [],
+      checkCoverage: Object.fromEntries(enabledChecks.map(title => [title, 0])),
+      skippedByReason: { excludedDirectory: 0, unsupportedType: 0, fileTooLarge: 0, scanLimit: 0, readError: 0, cancelled: 0 },
+    };
     const dependencies: Dependency[] = [];
     setReport(null);
     setProgress("Reading project files…");
     setFilter("all");
     setLimit(50);
     let bytesRead = 0;
-    let hitLimit = false;
     for (const file of files) {
       if (run.signal.aborted) break;
       const path = file.webkitRelativePath || file.name;
-      if (!classify(path, file.size)) continue;
+      const exclusion = fileExclusion(path, file.size);
+      if (exclusion) {
+        results.skippedByReason[exclusion]++;
+        continue;
+      }
       if (results.scanned >= FILE_LIMIT || bytesRead + file.size > BYTE_LIMIT) {
-        hitLimit = true;
+        results.skippedByReason.scanLimit++;
         continue;
       }
       try {
@@ -93,17 +113,19 @@ export default function ProjectScan() {
         const source = await file.text();
         if (run.signal.aborted) break;
         const result = inspect(path, source, checks);
+        for (const title of result.appliedChecks) results.checkCoverage[title]++;
         for (const finding of result.findings) results.findings.push(finding);
         for (const dependency of result.dependencies) dependencies.push(dependency);
         if (result.warning) results.warnings.push(result.warning);
         results.scanned++;
         if (results.scanned % 25 === 0) setProgress(`Read ${results.scanned} files…`);
       } catch {
+        results.skippedByReason.readError++;
         results.warnings.push(`Could not read ${path}.`);
       }
     }
     results.skipped = files.length - results.scanned;
-    if (hitLimit) results.warnings.push("Some eligible files exceeded the scan's file count or total size limit.");
+    results.skippedByReason.cancelled = results.skipped - Object.values(results.skippedByReason).reduce((total, count) => total + count, 0);
     if (advisories && dependencies.length && !run.signal.aborted) {
       setProgress("Checking dependency advisories…");
       const result = await checkAdvisories(dependencies, run.signal);
@@ -231,6 +253,29 @@ export default function ProjectScan() {
               <button type="button" onClick={download}><Download size={16}/> Export JSON</button>
             </div>
             <p>{report.enabledChecks.length} source checks enabled. {dependencyCoverage(report)}</p>
+            {(report.enabledChecks.length > 0 || report.skipped > 0) && (
+              <details className={styles.reportCoverage}>
+                <summary>File and check coverage</summary>
+                {report.skipped > 0 && (
+                  <table>
+                    <thead><tr><th scope="col">Skip reason</th><th scope="col">Files</th></tr></thead>
+                    <tbody>
+                      {(Object.keys(skipLabels) as (keyof typeof skipLabels)[]).filter(reason => report.skippedByReason[reason] > 0).map(reason => (
+                        <tr key={reason}><th scope="row">{skipLabels[reason]}</th><td>{report.skippedByReason[reason]}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {report.enabledChecks.length > 0 && (
+                  <table>
+                    <thead><tr><th scope="col">Enabled check</th><th scope="col">Files inspected</th></tr></thead>
+                    <tbody>
+                      {report.enabledChecks.map(title => <tr key={title}><th scope="row">{title}</th><td>{report.checkCoverage[title]}</td></tr>)}
+                    </tbody>
+                  </table>
+                )}
+              </details>
+            )}
             {report.warnings.length > 0 && <details className={styles.warnings}><summary>{report.warnings.length} coverage notes</summary><ul>{report.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
             {!report.findings.length && <p className={styles.note}>{report.scanned ? "No findings from the checks completed." : "No supported files could be scanned."}</p>}
             {!!report.findings.length && <>

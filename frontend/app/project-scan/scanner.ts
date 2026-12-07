@@ -69,8 +69,11 @@ export const rules: Rule[] = [
   ...additionalRules,
 ];
 
-export function classify(path: string, size: number) {
-  return !excluded.test(path) && size <= 2_000_000 && supported.test(path);
+export function fileExclusion(path: string, size: number) {
+  if (excluded.test(path)) return "excludedDirectory";
+  if (!supported.test(path)) return "unsupportedType";
+  if (size > 2_000_000) return "fileTooLarge";
+  return null;
 }
 
 function dependenciesIn(file: string, source: string): Dependency[] {
@@ -141,8 +144,10 @@ export function inspect(file: string, source: string, selected?: ReadonlySet<str
   } catch {
     warning = `Could not read dependencies from ${file}.`;
   }
-  if (!npmLock.test(file) && !pnpmLock.test(file)) {
-    const applicable = rules.filter(rule => (!selected || selected.has(rule.title)) && (!rule.applies || rule.applies.test(file)));
+  const applicable = npmLock.test(file) || pnpmLock.test(file) ? [] : rules.filter(rule =>
+    (!selected || selected.has(rule.title)) && (!rule.applies || rule.applies.test(file))
+  );
+  if (applicable.length) {
     for (const [index, line] of source.split(/\r?\n/).entries()) {
       if (/^\s*(?:#|\/\/|<!--)/.test(line)) continue;
       for (const rule of applicable) {
@@ -154,7 +159,7 @@ export function inspect(file: string, source: string, selected?: ReadonlySet<str
       }
     }
   }
-  return { findings, dependencies, warning };
+  return { findings, dependencies, warning, appliedChecks: applicable.map(rule => rule.title) };
 }
 
 type OsvResult = { vulns?: { id?: string }[]; next_page_token?: string };
