@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Code2, Download, FileSearch, FolderOpen, LockKeyhole, PackageSearch, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Code2, Download, FileSearch, FolderOpen, PackageSearch, ShieldCheck } from "lucide-react";
 import { useRef, useState, type InputHTMLAttributes } from "react";
 import { checkAdvisories, fileExclusion, FILE_LIMIT, inspect, rules, type Dependency, type Finding } from "./scanner";
 import { toSarif } from "./sarif";
@@ -169,7 +169,7 @@ export default function ProjectScan() {
     <main className={styles.workspace}>
       <header className={styles.topbar}>
         <Link href="/" className={styles.back}><ArrowLeft size={16}/> Security dashboard</Link>
-        <span><LockKeyhole size={14}/> Local file analysis</span>
+        <Link href="/code-review"><Code2 size={16}/> Function Reviewer</Link>
       </header>
 
       <div className={styles.content}>

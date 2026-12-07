@@ -1,0 +1,20 @@
+.editor { margin-bottom: 20px; }
+.editor label { display: grid; gap: 7px; margin-bottom: 13px; }
+.editor select { width: fit-content; max-width: 100%; }
+.editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  resize: vertical;
+  color: var(--text);
+  background: #0b1420;
+  border: 1px solid #395167;
+  border-radius: 7px;
+  font: 13px/1.55 monospace;
+}
+.controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.controls span { color: #a1b1c4; font-size: 13px; }
+.editor .status { margin: 10px 0 0; color: var(--cyan); }
+.status:empty { display: none; }
+.finding { min-width: 0; }
+.finding button { margin: 5px 0; }

@@ -38,6 +38,10 @@ Source contents stay in your browser, and reports omit matched credential values
 
 Each run examines up to 2,500 supported files, with limits of 2 MB per file and 100 MB total. Dependency lookup checks up to 3,000 unique package versions. Common dependency and build directories are skipped. Open **File and check coverage** to see how many files each enabled check inspected and why files were skipped. The JSON export includes the same counts. Coverage notes flag incomplete advisory lookups. Source findings are heuristic and need manual review in context.
 
+## Function Reviewer
+
+Open [the Function Reviewer](http://localhost:3000/code-review) from Project Scanner and paste a JavaScript, TypeScript, JSX, or TSX snippet. It parses up to 100,000 characters locally and reports selected risks and logic errors, including async callbacks passed to `forEach`, assignments in conditions, returns in `finally`, raw HTML insertion, and disabled TLS verification. Select a finding’s line to highlight it in the editor, or export finding metadata as JSON. The checks are syntax-based and need review in context.
+
 ## Verified website assessments
 
 Start the [backend services](#run-locally) and frontend, then open [http://localhost:3000](http://localhost:3000). Sign in, add a domain you control, and publish the DNS TXT challenge shown in the dashboard. Verify the domain to queue an assessment. Review coverage and findings in scan history when the worker finishes. Expand a finding to see the evidence and remediation. Passive findings cover unavailable and failing pages, HTML framing policy, cookie attributes and shared caching, and password form configuration.
