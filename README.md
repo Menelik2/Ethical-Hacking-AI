@@ -7,7 +7,7 @@ A defensive web-security platform for learners and authorized security professio
 - Only assess domains after the user proves control by publishing a unique DNS TXT record.
 - Resolve and validate every destination IP; reject loopback, private, link-local, multicast, reserved, and unspecified addresses.
 - Do not follow redirects during the initial assessment.
-- The current web assessment uses bounded same-origin HTTPS GET crawling, TLS metadata, response security headers, observed cookie attributes, CORS response headers, CSP directives, mixed-content references, and passive form metadata. It never submits forms, attempts authentication, follows redirects, or sends exploit payloads.
+- The current web assessment uses bounded same-origin HTTPS GET crawling, TLS metadata, response security headers, observed cookie attributes, CORS response headers, CSP directives, mixed-content references, passive form metadata, and discovery of common OpenAPI/Swagger JSON specifications. Discovered API schemas are inventoried but their operations are never invoked. It never submits forms, attempts authentication, follows redirects, or sends exploit payloads.
 - Run scans through a separate database-backed worker; restrict worker egress to verified public HTTPS destinations before public deployment.
 
 ## Architecture
@@ -75,7 +75,7 @@ See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md)
 
 The API applies Alembic migrations at startup; Compose waits for the API health check before starting the worker. Legacy create-all databases receive any missing baseline tables, are stamped at the pre-queue migration baseline, and then receive the queue migration. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
 
-Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf` and `GET /api/scans/{scan_id}/report.json`. The endpoint verifies scan ownership and records report downloads. Reports include observed pages and coverage metadata. Findings are indicators, not proof of exploitability or absence of vulnerabilities. The crawler is intentionally bounded (12 pages by default, maximum 25) and does not test authenticated routes, business logic, authorization boundaries, or injection vulnerabilities.
+Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf` and `GET /api/scans/{scan_id}/report.json`. The endpoint verifies scan ownership and records report downloads. Reports include observed pages and coverage metadata. Findings are indicators, not proof of exploitability or absence of vulnerabilities. The crawler is intentionally bounded (12 pages by default, maximum 25) and does not test authenticated routes, business logic, authorization boundaries, or injection vulnerabilities. API security-spec observations are declarative only; they do not establish whether live API authorization is enforced.
 
 
 ## API request limits
