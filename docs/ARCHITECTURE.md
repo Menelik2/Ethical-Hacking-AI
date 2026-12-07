@@ -21,6 +21,7 @@ Serve two audiences from one product:
 - TLS protocol, cipher, and certificate expiry metadata.
 - HTTP security headers, observed wildcard CORS, unsafe CSP directives, server banner disclosure, and Set-Cookie security attributes.
 - HTML observations for mixed-content references, form actions, and password forms; no form submissions or credential handling.
+- Passive discovery of common OpenAPI/Swagger JSON documents; inventory of documented paths, operations, declared security schemes, and server URLs. No documented API operation is invoked, and missing OpenAPI security declarations are informational indicators rather than proof of a live authorization flaw.
 - Evidence, severity, coverage metadata, and remediation guidance. These checks do not establish whether business-logic, access-control, or injection vulnerabilities exist.
 
 ## Security invariants
