@@ -40,7 +40,7 @@ Copy `backend/.env.example` to your local environment configuration and set `AI_
 
 The API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.
 
-For local PostgreSQL development, copy `backend/.env.example` to the repository root as `.env` for Docker Compose (or to `backend/.env` when running the API directly), then replace `JWT_SECRET` with a generated secret (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) and set a strong `POSTGRES_PASSWORD`. Run `docker compose up --build` to start PostgreSQL and the API; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.
+For local PostgreSQL development, copy `backend/.env.example` to the repository root as `.env` for Docker Compose (or to `backend/.env` when running the API directly), then replace `JWT_SECRET` with a generated secret (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) and set a strong `POSTGRES_PASSWORD`. Run `docker compose up --build` to start PostgreSQL, the API, and the separate scan worker; start the frontend separately with `npm run dev`. Set `COOKIE_SECURE=true` only when serving the API over HTTPS.
 
 ## Run locally
 
@@ -66,14 +66,14 @@ Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local` if need
 
 ## Current status
 
-This is an early development foundation, not production-ready. Accounts, DNS challenges, verified domains, and scan history are persisted; PostgreSQL is supported. Scan jobs are persisted in PostgreSQL and claimed by a separate worker process. The worker container drops Linux capabilities, uses a read-only root filesystem, and has no API listener. Running scans can be cancelled cooperatively after the bounded passive check returns. This is an early development foundation, not production-ready: network egress policy, stronger worker isolation, stale-job recovery, account recovery, backups, and monitoring remain required. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
+This is an early development foundation, not production-ready. Accounts, DNS challenges, verified domains, and scan history are persisted; PostgreSQL is supported. Scan jobs are persisted in PostgreSQL and claimed by a separate worker process. The worker container drops Linux capabilities, uses a read-only root filesystem, and has no API listener. Running scans can be cancelled cooperatively after the bounded passive check returns. Remaining pre-production work includes deny-by-default worker egress, stronger sandboxing, stale-job recovery, account recovery, backups, and monitoring. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
 
 See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md).
 
 
 ## Migrations, audit trail and reports
 
-The API and worker apply Alembic migrations at startup. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
+The API applies Alembic migrations at startup; Compose waits for the API health check before starting the worker. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
 
 Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf`. The endpoint verifies scan ownership and records report downloads. Reports summarize only the passive checks performed; they are not a guarantee that an application is vulnerability-free.
 
@@ -81,3 +81,8 @@ Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf`.
 ## API request limits
 
 The API uses database-backed fixed-window quotas shared across API instances: account registration (5 per source IP/hour), login (8 per source IP and normalized email/15 minutes), domain challenges (10/account/hour), scans (10/account/hour), and AI Copilot requests (30/account/hour). Exceeded quotas return HTTP 429 with a `Retry-After` header. The rate-limit keys are HMACed with the server JWT secret; the raw email/IP combination is not stored in the rate-limit table.
+
+
+## Scan queue and cancellation
+
+`POST /api/scans` stores a queued job; the separate worker claims it from PostgreSQL and updates its status to `running`, `completed`, `failed`, or `cancelled`. Use `POST /api/scans/{scan_id}/cancel` to cancel a queued job immediately or request cooperative cancellation of a running check. `GET /api/scans/{scan_id}` includes `attempt_count` and `cancel_requested`. The worker retries an unexpected execution exception once. PostgreSQL is required for the multi-process Docker Compose queue; local SQLite remains intended for API/test development unless a worker is deliberately run against the same database file.
