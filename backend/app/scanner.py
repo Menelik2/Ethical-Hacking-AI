@@ -128,7 +128,11 @@ def fetch_page(hostname: str, path: str) -> tuple[int, dict[str, str], bytes, li
             connection.sendall(build_http_request(hostname, path))
             response = http.client.HTTPResponse(connection)
             response.begin()
-            headers = {key.lower(): value for key, value in response.getheaders()}
+            raw_headers = response.getheaders()
+            headers = {key.lower(): value for key, value in raw_headers}
+            cookies = [value for key, value in raw_headers if key.lower() == "set-cookie"]
+            if cookies:
+                headers["set-cookie"] = "\\n".join(cookies)
             status = response.status
             body = response.read(MAX_BODY_BYTES + 1)
     return status, headers, body[:MAX_BODY_BYTES], addresses
