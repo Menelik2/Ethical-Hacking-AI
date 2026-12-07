@@ -71,3 +71,58 @@ def test_openapi_inventory_flags_non_https_or_external_server_urls():
 
 def test_openapi_inventory_ignores_non_spec_json():
     assert inspect_openapi_document({'message': 'not an API schema'}, 'example.org') is None
+
+
+def test_passive_assessment_adds_observed_findings_without_fetching_form_actions(monkeypatch):
+    from app import scanner
+
+    requests = []
+
+    def fetch_page(hostname, path):
+        assert hostname == "example.org"
+        requests.append(path)
+        if path == "/":
+            return (
+                200,
+                {
+                    "content-type": "text/html",
+                    "set-cookie": "session=secure-httponly-marker; SameSite=None",
+                    "cache-control": "public, max-age=120",
+                },
+                b'<a href="/gone">Gone</a><a href="/error">Error</a>'
+                b'<form action="https://example.org:8443/login?secret=private-fixture"><input type="password"></form>',
+                [],
+                None,
+            )
+        return (500 if path == "/error" else 404), {}, b"", [], None
+
+    monkeypatch.setattr(scanner, "fetch_page", fetch_page)
+    report = scanner.run_passive_assessment("example.org")
+    findings = {finding["id"]: finding for finding in report["findings"]}
+    assert {
+        "PAGE-NOT-FOUND", "PAGE-SERVER-ERROR", "HTML-FRAME-PROTECTION", "COOKIE-SHARED-CACHE",
+        "COOKIE-SAMESITE-NONE-INSECURE", "COOKIE-ATTRIBUTES", "PASSWORD-FORM-GET", "PASSWORD-FORM-EXTERNAL",
+    } <= findings.keys()
+    assert "HttpOnly" in findings["COOKIE-ATTRIBUTES"]["evidence"]
+    assert "Secure" in findings["COOKIE-ATTRIBUTES"]["evidence"]
+    assert "secure-httponly-marker" not in str(findings)
+    assert "private-fixture" not in str(findings)
+    assert requests == ["/", "/gone", "/error", "/openapi.json", "/api/openapi.json", "/swagger.json"]
+
+
+def test_protected_response_does_not_emit_new_configuration_findings():
+    from app.scanner import inspect_cookie_attributes, inspect_page_response, inspect_password_form
+
+    findings = []
+    cookie = "session=value; sECure; HTTPOnly; SameSite=Lax"
+    inspect_page_response(findings, "/", 200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
+        "cache-control": "s-maxage=120, private",
+        "set-cookie": cookie,
+    })
+    assert inspect_cookie_attributes(findings, "/", cookie) == set()
+    assert inspect_cookie_attributes(findings, "/", "") == set()
+    inspect_password_form(findings, "example.org", "/", {"method": "post", "action": "https://example.org:443/login"})
+    inspect_password_form(findings, "example.org", "/", {"method": "dialog", "action": ""})
+    assert findings == []

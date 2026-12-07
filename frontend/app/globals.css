@@ -14,3 +14,10 @@
 
 a.text-action { text-decoration: none; }
 a.project-entry { margin-top: 16px; padding: 0; }
+
+.website-finding summary { cursor: pointer; list-style: none; }
+.website-finding summary::-webkit-details-marker { display: none; }
+.website-finding[open] .finding-arrow { transform: rotate(90deg); }
+.website-finding-body { padding: 0 20px 12px; color: #aab8c9; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.website-finding-body p { margin: 0 0 7px; }
+.website-finding-body strong { color: var(--text); margin-right: 5px; }

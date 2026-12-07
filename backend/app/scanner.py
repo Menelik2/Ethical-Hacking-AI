@@ -205,6 +205,77 @@ def inspect_openapi_document(document: dict, hostname: str) -> dict | None:
         if parsed.scheme != 'https' or parsed.hostname != hostname: external_servers.append(server_url)
     return {'version': str(document.get('openapi') or document.get('swagger'))[:40], 'path_count': len(paths), 'operation_count': len(operations), 'security_scheme_names': sorted(str(name)[:100] for name in schemes)[:30], 'operations_without_declared_security': no_security[:100], 'operations_without_declared_security_count': len(no_security), 'servers': servers[:20], 'external_or_non_https_servers': external_servers[:20]}
 
+def inspect_page_response(findings: list[dict], path: str, status: int, headers: dict[str, str]):
+    if status in {404, 410}:
+        add_finding(findings, "PAGE-NOT-FOUND", "Crawled page is unavailable", "Low",
+                    f"The response for {path} returned HTTP {status}.",
+                    "Update stale links or restore the page if it should be available.")
+    elif 500 <= status < 600:
+        add_finding(findings, "PAGE-SERVER-ERROR", "Crawled page returned a server error", "Medium",
+                    f"The response for {path} returned HTTP {status}.",
+                    "Review application and proxy logs for this route and correct the cause of the error.")
+
+    if 200 <= status < 300 and "text/html" in headers.get("content-type", "").lower():
+        csp_directives = {parts[0].lower() for directive in headers.get("content-security-policy", "").split(";")
+                          if (parts := directive.split())}
+        if "frame-ancestors" not in csp_directives and headers.get("x-frame-options", "").strip().lower() not in {"deny", "sameorigin"}:
+            add_finding(findings, "HTML-FRAME-PROTECTION", "HTML response lacks an explicit framing policy", "Low",
+                        f"The HTML response for {path} declared neither CSP frame-ancestors nor a recognized X-Frame-Options value.",
+                        "Set CSP frame-ancestors to the origins allowed to embed this page, or use 'none' if framing is unnecessary.")
+
+    cache_directives = {part.partition("=")[0].strip().lower()
+                        for part in headers.get("cache-control", "").split(",")}
+    if (headers.get("set-cookie") and cache_directives.intersection({"public", "s-maxage"})
+            and not cache_directives.intersection({"private", "no-store"})):
+        add_finding(findings, "COOKIE-SHARED-CACHE", "Cookie-setting response allows shared caching", "Medium",
+                    f"The response for {path} sets a cookie and declares public or s-maxage caching.",
+                    "Review whether the response is personalized. Apply private or no-store to sensitive responses and confirm reverse proxy cache behavior.")
+
+
+def inspect_cookie_attributes(findings: list[dict], path: str, raw_cookies: str) -> set[str]:
+    missing: set[str] = set()
+    for cookie in raw_cookies.splitlines():
+        pair, *attributes = cookie.split(";")
+        name, separator, _ = pair.partition("=")
+        if not name.strip() or not separator:
+            continue
+
+        parsed = {}
+        for attribute in attributes:
+            key, _, value = attribute.partition("=")
+            parsed[key.strip().lower()] = value.strip().lower()
+        missing.update(label for label in ("Secure", "HttpOnly", "SameSite") if label.lower() not in parsed)
+
+        if parsed.get("samesite") == "none" and "secure" not in parsed:
+            add_finding(findings, "COOKIE-SAMESITE-NONE-INSECURE", "SameSite=None cookie lacks Secure", "Medium",
+                        f"A cookie on {path} declares SameSite=None without Secure. Browsers may reject it.",
+                        "Set Secure for cookies that require SameSite=None, or choose Lax or Strict where appropriate.")
+        elif "samesite" in parsed and parsed["samesite"] not in {"strict", "lax", "none"}:
+            add_finding(findings, "COOKIE-SAMESITE-INVALID", "Cookie has an invalid SameSite value", "Low",
+                        f"A cookie on {path} declares an unrecognized SameSite value.",
+                        "Set SameSite to Strict, Lax, or None according to the intended cookie behavior.")
+    return missing
+
+
+def inspect_password_form(findings: list[dict], hostname: str, path: str, form: dict):
+    method = form["method"].strip()
+    if method == "dialog":
+        return
+    if method != "post":
+        add_finding(findings, "PASSWORD-FORM-GET", "Password form uses default or explicit GET", "High",
+                    f"A password form on {path} can place credentials in its submission URL.",
+                    "Use POST over HTTPS and keep credentials out of query strings.")
+    try:
+        action = urlsplit(urljoin(f"https://{hostname}{path}", form["action"]))
+        outside_origin = action.scheme != "https" or action.hostname != hostname or action.port not in {None, 443}
+    except ValueError:
+        return
+    if outside_origin:
+        add_finding(findings, "PASSWORD-FORM-EXTERNAL", "Password form submits outside the verified HTTPS origin", "High",
+                    f"A password form on {path} declares an action outside the verified HTTPS origin.",
+                    "Submit credentials only to a trusted HTTPS endpoint on the verified application origin.")
+
+
 def run_passive_assessment(hostname: str) -> dict:
     findings: list[dict] = []
     addresses: list[str] = []
@@ -213,7 +284,6 @@ def run_passive_assessment(hostname: str) -> dict:
     queue = ["/"]
     visited: set[str] = set()
     started = time.monotonic()
-    first_headers: dict[str, str] = {}
     first_status: int | None = None
     mixed_content_count = 0
     form_count = 0
@@ -231,7 +301,7 @@ def run_passive_assessment(hostname: str) -> dict:
             if not addresses:
                 addresses = resolved
             if first_status is None:
-                first_status, first_headers = status, headers
+                first_status = status
                 tls = page_tls
                 days_left = tls.get("certificate_days_remaining") if tls else None
                 if days_left is not None and days_left < 14:
@@ -240,6 +310,7 @@ def run_passive_assessment(hostname: str) -> dict:
                                 "Renew the certificate and automate renewal monitoring.")
 
             pages.append({"path": path, "status": status, "content_type": headers.get("content-type", "")[:120]})
+            inspect_page_response(findings, path, status, headers)
             for name, (severity, remediation) in SECURITY_HEADERS.items():
                 if name not in headers:
                     add_finding(findings, f"HEADER-{name.upper()}",
@@ -266,14 +337,7 @@ def run_passive_assessment(hostname: str) -> dict:
             for name in ("server", "x-powered-by"):
                 if headers.get(name):
                     exposed_server_values.add(f"{name}: {headers[name][:160]}")
-            for cookie in headers.get("set-cookie", "").split("\n"):
-                lower = cookie.lower()
-                if "secure" not in lower:
-                    cookie_issues.add("Secure")
-                if "httponly" not in lower:
-                    cookie_issues.add("HttpOnly")
-                if "samesite" not in lower:
-                    cookie_issues.add("SameSite")
+            cookie_issues.update(inspect_cookie_attributes(findings, path, headers.get("set-cookie", "")))
             content_type = headers.get("content-type", "").lower()
             if "text/html" in content_type and body:
                 parser = PageInspector()
@@ -282,13 +346,8 @@ def run_passive_assessment(hostname: str) -> dict:
                 form_count += len(parser.forms)
                 password_form_count += sum(1 for form in parser.forms if form["has_password"])
                 for form in parser.forms:
-                    action = urljoin(f"https://{hostname}{path}", form["action"])
-                    parsed_action = urlsplit(action)
-                    if form["has_password"] and (parsed_action.scheme != "https" or parsed_action.hostname != hostname):
-                        add_finding(findings, "PASSWORD-FORM-EXTERNAL",
-                                    "Password form submits outside the verified HTTPS origin", "High",
-                                    f"A password form on {path} targets {action[:300]}.",
-                                    "Submit credentials only to a trusted HTTPS endpoint on the verified application origin.")
+                    if form["has_password"]:
+                        inspect_password_form(findings, hostname, path, form)
                 for link in parser.links:
                     candidate = same_origin_crawl_path(hostname, path, link)
                     if candidate and candidate not in visited and candidate not in queue:
@@ -324,11 +383,11 @@ def run_passive_assessment(hostname: str) -> dict:
                         '; '.join(api_inventory['external_or_non_https_servers']),
                         'Use HTTPS server URLs and ensure every advertised API host is trusted and intentionally in scope.')
 
-    if not first_headers:
+    if first_status is None:
         add_finding(findings, "HTTPS-CONNECTION-FAILED", "Could not complete a verified HTTPS check", "High",
                     "The initial HTTPS endpoint could not be inspected.", "Check HTTPS availability, certificate validity, and server connectivity.")
     if cookie_issues:
-        add_finding(findings, "COOKIE-ATTRIBUTES", "Session cookie attributes may be incomplete", "Medium",
+        add_finding(findings, "COOKIE-ATTRIBUTES", "Observed cookie attributes may be incomplete", "Medium",
                     "Observed Set-Cookie headers lack one or more of: " + ", ".join(sorted(cookie_issues)) + ".",
                     "Set Secure, HttpOnly, and an appropriate SameSite attribute on session cookies. Review each cookie individually.")
     if mixed_content_count:
