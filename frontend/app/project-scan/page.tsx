@@ -8,6 +8,7 @@ import styles from "./project.module.css";
 
 type Report = {
   scanned: number;
+  cancelled: boolean;
   skipped: number;
   checked: number;
   totalDependencies: number;
@@ -15,11 +16,21 @@ type Report = {
   findings: Finding[];
   warnings: string[];
 };
+const BYTE_LIMIT = 100_000_000;
 const directoryInput = { webkitdirectory: "" } as InputHTMLAttributes<HTMLInputElement>;
 const ranking = { high: 0, medium: 1, review: 2 };
 const labels = { high: "High", medium: "Medium", review: "Advisory" };
 
+function dependencyCoverage(report: Report) {
+  if (!report.advisoryLookup) return "Dependency advisory lookup was off.";
+  if (report.totalDependencies) {
+    return `${report.checked} of ${report.totalDependencies} unique dependency versions checked against OSV.`;
+  }
+  return report.cancelled ? "Dependency lookup did not complete." : "No supported pinned dependencies found.";
+}
+
 export default function ProjectScan() {
+  const controller = useRef<AbortController | null>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -36,40 +47,54 @@ export default function ProjectScan() {
   }
 
   async function scan() {
-    const results: Report = { scanned: 0, skipped: 0, checked: 0, totalDependencies: 0, advisoryLookup: advisories, findings: [], warnings: [] };
+    if (controller.current) return;
+    const run = new AbortController();
+    controller.current = run;
+    const results: Report = { scanned: 0, cancelled: false, skipped: 0, checked: 0, totalDependencies: 0, advisoryLookup: advisories, findings: [], warnings: [] };
     const dependencies: Dependency[] = [];
     setReport(null);
     setProgress("Reading project files…");
     setFilter("all");
     setLimit(50);
+    let bytesRead = 0;
+    let hitLimit = false;
     for (const file of files) {
+      if (run.signal.aborted) break;
       const path = file.webkitRelativePath || file.name;
-      if (results.scanned >= FILE_LIMIT || !classify(path, file.size)) {
-        results.skipped++;
+      if (!classify(path, file.size)) continue;
+      if (results.scanned >= FILE_LIMIT || bytesRead + file.size > BYTE_LIMIT) {
+        hitLimit = true;
         continue;
       }
       try {
-        const result = inspect(path, await file.text());
+        bytesRead += file.size;
+        const source = await file.text();
+        if (run.signal.aborted) break;
+        const result = inspect(path, source);
         for (const finding of result.findings) results.findings.push(finding);
         for (const dependency of result.dependencies) dependencies.push(dependency);
         if (result.warning) results.warnings.push(result.warning);
         results.scanned++;
         if (results.scanned % 25 === 0) setProgress(`Read ${results.scanned} files…`);
       } catch {
-        results.skipped++;
         results.warnings.push(`Could not read ${path}.`);
       }
     }
-    if (advisories && dependencies.length) {
+    results.skipped = files.length - results.scanned;
+    if (hitLimit) results.warnings.push("Some eligible files exceeded the scan's file count or total size limit.");
+    if (advisories && dependencies.length && !run.signal.aborted) {
       setProgress("Checking dependency advisories…");
-      const result = await checkAdvisories(dependencies);
+      const result = await checkAdvisories(dependencies, run.signal);
       results.checked = result.checked;
       results.totalDependencies = result.total;
       for (const finding of result.findings) results.findings.push(finding);
-      if (result.checked < result.total) {
+      if (result.checked < result.total && !run.signal.aborted) {
         results.warnings.push("Advisory coverage is incomplete due to a lookup limit or an unavailable response from OSV.");
       }
     }
+    results.cancelled = run.signal.aborted;
+    if (results.cancelled) results.warnings.push("Scan cancelled. This report covers checks completed before cancellation.");
+    controller.current = null;
     results.findings.sort((a, b) => ranking[a.severity] - ranking[b.severity]);
     setReport(results);
     setProgress("");
@@ -121,15 +146,18 @@ export default function ProjectScan() {
               <input type="checkbox" checked={advisories} disabled={!!progress} onChange={event => setAdvisories(event.target.checked)}/>
               <span><strong>Check published dependency advisories</strong><small>Sends package names and versions to OSV.</small></span>
             </label>
-            <button className={styles.primary} type="button" disabled={!files.length || !!progress} onClick={scan}><FileSearch size={16}/> Run scan</button>
+            <div className={styles.actions} style={{ justifyContent: "flex-start" }}>
+              <button className={styles.primary} type="button" disabled={!files.length || !!progress} onClick={scan}><FileSearch size={16}/> Run scan</button>
+              {progress && <button type="button" onClick={() => controller.current?.abort()}>Cancel scan</button>}
+            </div>
             <div className={styles.progress} role="status">{progress}</div>
           </section>
 
           <aside className={styles.card}>
             <h2>Scan coverage</h2>
             <div className={styles.coverage}><Code2 size={20}/><div><strong>Source and configuration</strong><p>Common credential patterns, disabled TLS verification, and selected risky JavaScript and Python calls.</p></div></div>
-            <div className={styles.coverage}><PackageSearch size={20}/><div><strong>Dependency advisories</strong><p>npm package-lock.json and exact pins in Python requirements files. Review flagged patterns in context.</p></div></div>
-            <p className={styles.note}>Up to 2,500 supported files per scan and 2 MB per file. Generated and vendor directories are skipped.</p>
+            <div className={styles.coverage}><PackageSearch size={20}/><div><strong>Dependency advisories</strong><p>npm lockfiles and shrinkwrap, pnpm lockfiles, and exact pins in Python requirements files. Review flagged patterns in context.</p></div></div>
+            <p className={styles.note}>Up to 2,500 supported files, 2 MB per file, and 100 MB total per scan. Generated and vendor directories are skipped.</p>
           </aside>
         </div>
 
@@ -139,7 +167,7 @@ export default function ProjectScan() {
               <div><h2 id="results-title">Scan results</h2><p>{report.scanned} files scanned · {report.skipped} skipped · {report.findings.length} findings</p></div>
               <button type="button" onClick={download}><Download size={16}/> Export JSON</button>
             </div>
-            <p>{report.advisoryLookup ? (report.totalDependencies ? `${report.checked} of ${report.totalDependencies} unique dependency versions checked against OSV.` : "No supported pinned dependencies found.") : "Dependency advisory lookup was off."}</p>
+            <p>{dependencyCoverage(report)}</p>
             {report.warnings.length > 0 && <details className={styles.warnings}><summary>{report.warnings.length} coverage notes</summary><ul>{report.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul></details>}
             {!report.findings.length && <p className={styles.note}>{report.scanned ? "No findings from the checks completed." : "No supported files could be scanned."}</p>}
             {!!report.findings.length && <>

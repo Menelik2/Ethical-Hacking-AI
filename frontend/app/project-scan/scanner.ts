@@ -1,3 +1,5 @@
+import { parse as parseYaml } from "yaml";
+
 export type Severity = "high" | "medium" | "review";
 export type Finding = {
   title: string;
@@ -11,6 +13,9 @@ export type Dependency = { ecosystem: "npm" | "PyPI"; name: string; version: str
 export const FILE_LIMIT = 2500;
 export const DEPENDENCY_LIMIT = 3000;
 
+const npmLock = /(?:^|\/)(?:package-lock|npm-shrinkwrap)\.json$/;
+const pnpmLock = /(?:^|\/)pnpm-lock\.yaml$/;
+const npmVersion = /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 const excluded = /(?:^|\/)(?:\.git|node_modules|\.next|\.venv|venv|vendor|dist|build|coverage|__pycache__)(?:\/|$)/;
 const supported = /(?:\.(?:[cm]?[jt]sx?|py|json|toml|ya?ml|ini|cfg|conf|properties|pem|key|sh|tf|tfvars|html)$|(?:^|\/)(?:\.env(?:\.[^/]+)?|Dockerfile(?:\.[^/]+)?|requirements[^/]*\.txt)$)/i;
 const rules: { title: string; severity: Severity; pattern: RegExp; remediation: string; applies?: RegExp }[] = [
@@ -21,8 +26,13 @@ const rules: { title: string; severity: Severity; pattern: RegExp; remediation: 
   },
   {
     title: "Possible hardcoded credential", severity: "high",
-    pattern: /\b(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|jwt[_-]?secret)["']?\s*[:=]\s*["']?([\w/+.-]{12,})["'\s,;]*(?:#.*)?$/i,
+    pattern: /\b(?:password|passwd|api[_-]?key|client[_-]?secret|access[_-]?token|jwt[_-]?secret)["']?\s*[:=]\s*(?:["']([^"'\r\n]{8,})["']|([\w/+.-]{12,})(?=\s*(?:#|$)))/i,
     remediation: "Confirm whether this value grants access. Move real credentials to runtime secrets and rotate any exposed value.",
+  },
+  {
+    title: "Possible service access token", severity: "high",
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{15,})\b/,
+    remediation: "Revoke or rotate the token, remove it from version control, and load its replacement from runtime secrets.",
   },
   {
     title: "TLS certificate validation disabled", severity: "high",
@@ -61,14 +71,31 @@ export function classify(path: string, size: number) {
 }
 
 function dependenciesIn(file: string, source: string): Dependency[] {
-  if (/(^|\/)package-lock\.json$/.test(file)) {
+  if (pnpmLock.test(file)) {
+    const lock = parseYaml(source, { maxAliasCount: 0 });
+    if (!lock || typeof lock !== "object" || !/^(?:5|6|9)(?:\.\d+)?$/.test(String(lock.lockfileVersion))) {
+      throw new Error("Unsupported pnpm lockfile");
+    }
+    if (lock.packages == null) return [];
+    if (typeof lock.packages !== "object" || Array.isArray(lock.packages)) throw new Error("Invalid pnpm packages");
+    return Object.keys(lock.packages).flatMap(key => {
+      // pnpm 5 uses slash separators, while 6 and 9 use @ before the version.
+      const match = key.match(/^\/?((?:@[\w.-]+\/)?[\w.-]+)[@/](\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)(?=$|[(_])/);
+      return match ? [{ ecosystem: "npm", name: match[1], version: match[2], file }] : [];
+    });
+  }
+  if (npmLock.test(file)) {
     const lock = JSON.parse(source);
     const dependencies: Dependency[] = [];
     function add(path: string, entry: { name?: string; version?: string; link?: boolean }, legacy = false) {
       if (!entry || entry.link) return;
-      const name = projectPackageName(path, legacy, entry.name);
-      if (name && typeof entry.version === "string" && /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(entry.version)) {
-        dependencies.push({ ecosystem: "npm", name, version: entry.version, file });
+      const alias = legacy && typeof entry.version === "string"
+        ? entry.version.match(/^npm:((?:@[\w.-]+\/)?[\w.-]+)@(.+)$/)
+        : null;
+      const name = projectPackageName(path, legacy, alias?.[1] ?? entry.name);
+      const version = alias?.[2] ?? entry.version;
+      if (name && typeof version === "string" && npmVersion.test(version)) {
+        dependencies.push({ ecosystem: "npm", name, version, file });
       }
     }
     if (lock?.packages && typeof lock.packages === "object") {
@@ -111,11 +138,14 @@ export function inspect(file: string, source: string) {
   } catch {
     warning = `Could not read dependencies from ${file}.`;
   }
-  if (!/(^|\/)package-lock\.json$/.test(file)) {
+  if (!npmLock.test(file) && !pnpmLock.test(file)) {
     for (const [index, line] of source.split(/\r?\n/).entries()) {
+      if (/^\s*(?:#|\/\/|<!--)/.test(line)) continue;
       for (const rule of rules) {
         const match = (!rule.applies || rule.applies.test(file)) && rule.pattern.exec(line);
-        if (!match || (match[1] && /^(?:example|placeholder|change[_-]?me|your[_-]|replace[_-]?me)/i.test(match[1]))) continue;
+        if (!match) continue;
+        const value = match[1] ?? match[2];
+        if (value && /^(?:example|placeholder|change[_-]?me|your[_-]|replace[_-]?me|process\.env\.|\$\{|<)/i.test(value)) continue;
         findings.push({ title: rule.title, severity: rule.severity, file, line: index + 1, remediation: rule.remediation });
       }
     }
@@ -123,50 +153,71 @@ export function inspect(file: string, source: string) {
   return { findings, dependencies, warning };
 }
 
-export async function checkAdvisories(dependencies: Dependency[]) {
+type OsvResult = { vulns?: { id?: string }[]; next_page_token?: string };
+
+export async function checkAdvisories(dependencies: Dependency[], signal?: AbortSignal) {
   const findings: Finding[] = [];
-  const grouped = new Map<string, Dependency[]>();
+  const grouped = new Map<string, Map<string, Dependency>>();
   for (const dependency of dependencies) {
     const key = JSON.stringify([dependency.ecosystem, dependency.name, dependency.version]);
-    const locations = grouped.get(key) ?? [];
-    if (!locations.some(location => location.file === dependency.file)) locations.push(dependency);
+    const locations = grouped.get(key) ?? new Map<string, Dependency>();
+    locations.set(dependency.file, dependency);
     grouped.set(key, locations);
   }
 
-  const packages = [...grouped.values()];
-  const queried = packages.slice(0, DEPENDENCY_LIMIT);
+  const packages = [...grouped.values()].slice(0, DEPENDENCY_LIMIT).map(locations => {
+    const files = [...locations.values()];
+    const [{ ecosystem, name, version }] = files;
+    return { files, query: { package: { ecosystem, name }, version }, seen: new Set<string>(), pageToken: undefined as string | undefined };
+  });
   let checked = 0;
-  for (let offset = 0; offset < queried.length; offset += 250) {
-    const batch = queried.slice(offset, offset + 250);
-    try {
-      const response = await fetch("https://api.osv.dev/v1/querybatch", {
-        method: "POST",
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ queries: batch.map(([{ ecosystem, name, version }]) => ({ package: { ecosystem, name }, version })) }),
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!response.ok) break;
-      const { results } = await response.json();
-      if (!Array.isArray(results) || results.length !== batch.length) break;
-      if (results.some(result => result?.next_page_token)) break;
-      for (const [index, locations] of batch.entries()) {
-        const ids = new Set<string>();
-        for (const advisory of results[index]?.vulns ?? []) {
-          if (typeof advisory.id === "string" && /^[\w.-]+$/.test(advisory.id)) ids.add(advisory.id);
-        }
-        for (const id of ids) {
-          for (const { name, version, file } of locations) {
-            findings.push({ title: `${name}@${version} has an advisory`, severity: "review", file, advisory: id,
-              remediation: "Check the advisory for a fixed release, upgrade the dependency, regenerate its lockfile, and rescan." });
+  let interrupted = false;
+
+  for (let offset = 0; offset < packages.length && !signal?.aborted && !interrupted; offset += 250) {
+    let pending = packages.slice(offset, offset + 250);
+    for (let page = 0; pending.length && page < 5; page++) {
+      try {
+        const timeout = AbortSignal.timeout(12_000);
+        const response = await fetch("https://api.osv.dev/v1/querybatch", {
+          method: "POST",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ queries: pending.map(item => ({ ...item.query, page_token: item.pageToken })) }),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        if (!response.ok) throw new Error("OSV request failed");
+        const { results } = await response.json() as { results: OsvResult[] };
+        if (!Array.isArray(results) || results.length !== pending.length || results.some(result =>
+          !result || typeof result !== "object" || (result.vulns !== undefined && !Array.isArray(result.vulns)) ||
+          (result.next_page_token !== undefined && typeof result.next_page_token !== "string")
+        )) throw new Error("Invalid OSV response");
+
+        const next: typeof pending = [];
+        for (const [index, item] of pending.entries()) {
+          const result = results[index];
+          for (const advisory of result.vulns ?? []) {
+            const id = advisory?.id;
+            if (typeof id !== "string" || !/^[\w.-]+$/.test(id) || item.seen.has(id)) continue;
+            item.seen.add(id);
+            for (const { name, version, file } of item.files) {
+              findings.push({ title: `${name}@${version} has an advisory`, severity: "review", file, advisory: id,
+                remediation: "Check the advisory for a fixed release, upgrade the dependency, regenerate its lockfile, and rescan." });
+            }
+          }
+          if (result.next_page_token) {
+            item.pageToken = result.next_page_token;
+            next.push(item);
+          } else {
+            checked++;
           }
         }
+        pending = next;
+      } catch {
+        interrupted = true;
+        break;
       }
-      checked += batch.length;
-    } catch {
-      break;
     }
   }
-  return { findings, checked, total: packages.length };
+  return { findings, checked, total: grouped.size };
 }
