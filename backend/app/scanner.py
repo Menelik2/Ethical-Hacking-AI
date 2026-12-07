@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import http.client
+import os
 import socket
 import ssl
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from .security import resolve_public_addresses
 
@@ -15,6 +17,56 @@ SECURITY_HEADERS = {
     "referrer-policy": ("Low", "Set a Referrer-Policy such as strict-origin-when-cross-origin."),
     "permissions-policy": ("Low", "Restrict browser features that the application does not need."),
 }
+
+
+def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
+    """Open a pinned HTTPS socket, using the restricted proxy when configured."""
+    proxy_value = os.getenv("HTTPS_PROXY", "").strip()
+    if not proxy_value:
+        if os.getenv("REQUIRE_EGRESS_PROXY", "false").lower() == "true":
+            raise OSError("The required HTTPS egress proxy is not configured.")
+        addresses = resolve_public_addresses(hostname)
+        return socket.create_connection((addresses[0], 443), timeout=5), addresses
+
+    proxy = urlsplit(proxy_value)
+    if proxy.scheme != "http" or not proxy.hostname or proxy.username or proxy.password:
+        raise OSError("HTTPS_PROXY must be an unauthenticated HTTP proxy URL.")
+    proxy_port = proxy.port or 3128
+    raw = socket.create_connection((proxy.hostname, proxy_port), timeout=5)
+    try:
+        raw.sendall(
+            f"CONNECT {hostname}:443 HTTP/1.1\\r\\n"
+            f"Host: {hostname}:443\\r\\n"
+            "Proxy-Connection: keep-alive\\r\\n\\r\\n".encode("ascii")
+        )
+        response = bytearray()
+        while b"\\r\\n\\r\\n" not in response:
+            chunk = raw.recv(2048)
+            if not chunk:
+                raise OSError("Egress proxy closed the CONNECT request.")
+            response.extend(chunk)
+            if len(response) > 16384:
+                raise OSError("Egress proxy response headers are too large.")
+        header = bytes(response).split(b"\\r\\n\\r\\n", 1)[0].decode("ascii")
+        lines = header.split("\\r\\n")
+        if len(lines[0].split()) < 2 or lines[0].split()[1] != "200":
+            raise OSError("Egress proxy rejected the HTTPS destination.")
+        headers = {}
+        for line in lines[1:]:
+            if ":" in line:
+                key, value = line.split(":", 1)
+                headers[key.strip().lower()] = value.strip()
+        pinned_ip = headers.get("x-resolved-address")
+        if not pinned_ip:
+            raise OSError("Egress proxy did not confirm its pinned destination.")
+        import ipaddress
+        if not ipaddress.ip_address(pinned_ip).is_global:
+            raise OSError("Egress proxy returned a non-public destination.")
+        raw.settimeout(5)
+        return raw, [pinned_ip]
+    except Exception:
+        raw.close()
+        raise
 
 
 def build_http_request(hostname: str) -> bytes:
@@ -30,14 +82,13 @@ def build_http_request(hostname: str) -> bytes:
 def run_passive_assessment(hostname: str) -> dict:
     # Resolve once, reject any non-public answer, then connect to that exact IP.
     # This avoids a second hostname resolution between validation and connection.
-    addresses = resolve_public_addresses(hostname)
-    ip = addresses[0]
     findings: list[dict] = []
     tls: dict | None = None
 
     try:
         context = ssl.create_default_context()
-        with socket.create_connection((ip, 443), timeout=5) as raw:
+        raw, addresses = open_target_socket(hostname)
+        with raw:
             with context.wrap_socket(raw, server_hostname=hostname) as connection:
                 cert = connection.getpeercert()
                 expires = cert.get("notAfter")
