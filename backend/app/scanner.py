@@ -17,6 +17,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from .security import resolve_public_addresses
+from .website_checks import review_response
 
 SECURITY_HEADERS = {
     "strict-transport-security": ("High", "Enable HSTS after confirming HTTPS works across the entire site."),
@@ -286,6 +287,7 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
     visited: set[str] = set()
     started = time.monotonic()
     first_status: int | None = None
+    website_checks: list[dict] = []
     mixed_content_count = 0
     form_count = 0
     password_form_count = 0
@@ -304,6 +306,10 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
             if first_status is None:
                 first_status = status
                 tls = page_tls
+                website_checks = review_response(
+                    hostname, path, status, headers, tls, body,
+                    complete_body=len(body) < MAX_BODY_BYTES, audit_origin=CORS_PROBE_ORIGIN,
+                )
                 days_left = tls.get("certificate_days_remaining") if tls else None
                 if days_left is not None and days_left < 14:
                     add_finding(findings, "TLS-CERT-EXPIRING", "TLS certificate expires soon", "Medium",
@@ -405,6 +411,13 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
                     f"Observed {password_form_count} password form(s) across {len(pages)} inspected page(s); no credentials were submitted.",
                     "Review authentication flows, CSRF defenses, rate limiting, MFA, and session lifecycle manually or with a separately authorized test plan.")
 
+    for check in website_checks:
+        if check["status"] == "observed":
+            add_finding(
+                findings, check["id"], check["title"], check["severity"],
+                f"Observation from the initial response for {entry_path or '/'}.", check["remediation"],
+            )
+
     findings.append({
         "id": "HTTP-STATUS",
         "title": "HTTPS pages inspected",
@@ -430,6 +443,7 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
             "crawl_truncated": bool(queue),
         },
         "findings": findings,
+        "website_checks": website_checks,
         "summary": {
             "total": len(findings),
             "critical": sum(f["severity"] == "Critical" for f in findings),

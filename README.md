@@ -90,6 +90,8 @@ Open [the Function Reviewer](http://localhost:3000/code-review) from Project Sca
 4. When the worker finishes, expand a finding to see observations and suggested remediation. For pending jobs, select the assessment in **Assessment history** to refresh its status.
 5. Use **Download PDF** or **Export JSON** to save the completed assessment. Use **Draft HackerOne report** inside a finding to carry its evidence into the editor.
 
+Completed scans include **53 website checks** on the initial response. Expand the checks to see observations across transport, redirects, HTTP headers, browser policies, cookies, caching, and HTML resources. Checks that lack the relevant response data are marked **Not evaluated**. JSON exports include the full check table, and PDF exports include coverage totals. The checks use the existing response and bounded HTML sample.
+
 Use a direct HTTPS URL on port 443 without credentials, query parameters, or a fragment. Single-page inspections collect TLS, header, cookie, and HTML observations from the submitted page. Redirects and linked pages are outside the scope of that inspection.
 
 ### HackerOne report drafts

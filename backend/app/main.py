@@ -471,6 +471,16 @@ def download_scan_report(scan_id: str, user: User = Depends(get_current_user), d
             ("PADDING", (0, 0), (-1, -1), 7),
         ]))
         story.extend([coverage_table, Spacer(1, 14)])
+    checks = result.get("website_checks") or []
+    if checks:
+        observed = sum(check["status"] == "observed" for check in checks)
+        clear = sum(check["status"] == "clear" for check in checks)
+        skipped = len(checks) - observed - clear
+        story.append(Paragraph(
+            f"Initial response checks: {observed} observed, {clear} no matching issue, {skipped} not evaluated.",
+            styles["Normal"],
+        ))
+        story.append(Spacer(1, 14))
     api = result.get('api_inventory')
     if api:
         story.append(Paragraph('API inventory', styles['Heading2']))

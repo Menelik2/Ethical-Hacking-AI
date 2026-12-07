@@ -109,6 +109,7 @@ def test_pdf_report_is_only_available_to_scan_owner(client):
             status="completed",
             result_json={
                 "summary": {"total": 1, "critical": 0, "high": 1, "medium": 0, "low": 0},
+                "website_checks": [{"id": "HEADER-CONTENT-SECURITY-POLICY", "status": "observed"}],
                 "findings": [{"title": "Missing CSP", "severity": "High", "evidence": "Header absent", "remediation": "Add CSP"}],
             },
         ))
@@ -117,6 +118,9 @@ def test_pdf_report_is_only_available_to_scan_owner(client):
     assert report.status_code == 200
     assert report.headers["content-type"] == "application/pdf"
     assert report.content.startswith(b"%PDF")
+    json_report = client.get("/api/scans/report-scan-id/report.json")
+    assert json_report.status_code == 200
+    assert json_report.json()["assessment"]["website_checks"][0]["status"] == "observed"
     assert any(item["event_type"] == "report.downloaded" for item in client.get("/api/audit/me").json())
 
 

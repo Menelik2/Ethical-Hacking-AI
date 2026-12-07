@@ -145,4 +145,6 @@ def test_single_url_inspection_fetches_only_the_supplied_path(monkeypatch):
     assert report["crawl"]["page_limit"] == 1
     assert report["crawl"]["crawl_truncated"] is False
     assert report["api_inventory"] is None
+    assert len(report["website_checks"]) == 53
+    assert sum(finding["id"] == "HEADER-STRICT-TRANSPORT-SECURITY" for finding in report["findings"]) == 1
     assert any(finding["id"] == "HTML-FRAME-PROTECTION" for finding in report["findings"])

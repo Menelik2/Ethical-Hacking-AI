@@ -26,3 +26,26 @@ a.project-entry { margin-top: 16px; padding: 0; }
 .bug-report-panel h3 { margin: 0 0 5px; }
 .bug-report-panel p { margin: 0; color: #adbed0; font-size: 12px; }
 .website-finding-body button { padding-left: 0; }
+
+.website-checks { margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.website-checks summary { color: var(--cyan); cursor: pointer; font-weight: 600; }
+.website-checks p { margin: 8px 0; color: #adbed0; font-size: 12px; line-height: 1.5; }
+.website-checks label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+.website-checks select { background: #0c1420; color: var(--text); border: 1px solid #395167; border-radius: 5px; padding: 5px; }
+.website-check-group h4 { margin: 14px 0 4px; }
+.website-check-group ul { padding: 0; margin: 0; list-style: none; }
+.website-check-group li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px;
+  padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px;
+}
+.website-check-group li p { margin: 4px 0 0; }
+.website-check-status { color: #a1b1c4; white-space: nowrap; }
+.website-check-status.observed { color: #ffbd70; }
+.website-check-status.clear { color: var(--green); }
+
+@media (max-width: 720px) {
+  .topbar { gap: 8px; }
+  .top-actions { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .top-actions .avatar.small { display: none; }
+  .findings-panel > .panel-heading, .findings-panel .heading-actions { flex-wrap: wrap; }
+}
