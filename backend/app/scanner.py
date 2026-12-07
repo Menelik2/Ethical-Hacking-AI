@@ -27,6 +27,7 @@ SECURITY_HEADERS = {
 MAX_PAGES = max(1, min(25, int(os.getenv("SCAN_MAX_PAGES", "12"))))
 MAX_BODY_BYTES = 256 * 1024
 MAX_SCAN_SECONDS = 60
+CORS_PROBE_ORIGIN = "https://ehai-audit.invalid"
 
 
 class PageInspector(HTMLParser):
@@ -114,6 +115,7 @@ def build_http_request(hostname: str, path: str = "/") -> bytes:
         f"GET {path} HTTP/1.1\r\nHost: {hostname}\r\n"
         "User-Agent: EthicalHackingAI/0.2 (+authorized non-destructive assessment)\r\n"
         "Accept: text/html,application/xhtml+xml,application/json;q=0.8,*/*;q=0.5\r\n"
+        f"Origin: {CORS_PROBE_ORIGIN}\r\n"
         "Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
     )
     return request.encode("ascii")
@@ -220,10 +222,20 @@ def run_passive_assessment(hostname: str) -> dict:
                     add_finding(findings, f"HEADER-{name.upper()}",
                                 f"Missing {name}", severity,
                                 f"The HTTPS response for {path} did not include {name}.", remediation)
-            if headers.get("access-control-allow-origin") == "*":
-                add_finding(findings, "CORS-WILDCARD", "Wildcard CORS policy observed", "Medium",
-                            f"The response for {path} allows any origin. Credential exposure depends on the other CORS headers and browser behavior.",
-                            "Restrict Access-Control-Allow-Origin to trusted application origins.")
+            allowed_origin = headers.get("access-control-allow-origin", "").strip()
+            allow_credentials = headers.get("access-control-allow-credentials", "").strip().lower() == "true"
+            if allowed_origin == CORS_PROBE_ORIGIN and allow_credentials:
+                add_finding(findings, "CORS-REFLECTED-CREDENTIALS", "CORS reflects an untrusted origin with credentials enabled", "High",
+                            f"The response for {path} allowed the scanner's untrusted Origin and also enabled credentials. Sensitive-data exposure depends on endpoint behavior and requires manual validation.",
+                            "Use an explicit allowlist of trusted origins; never reflect arbitrary Origin values when credentials are enabled.")
+            elif allowed_origin == CORS_PROBE_ORIGIN:
+                add_finding(findings, "CORS-REFLECTED-ORIGIN", "CORS reflects an untrusted origin", "Medium",
+                            f"The response for {path} returned Access-Control-Allow-Origin for the scanner's untrusted Origin.",
+                            "Use an explicit allowlist of trusted origins and review whether the endpoint returns sensitive data.")
+            elif allowed_origin == "*":
+                add_finding(findings, "CORS-WILDCARD", "Wildcard CORS policy observed", "Info",
+                            f"The response for {path} allows any origin. Browsers do not permit wildcard origins with credentialed requests.",
+                            "Confirm that the resource is intentionally public; use a narrower origin policy for sensitive data.")
             if headers.get("content-security-policy") and ("'unsafe-inline'" in headers["content-security-policy"] or "'unsafe-eval'" in headers["content-security-policy"]):
                 add_finding(findings, "CSP-UNSAFE-DIRECTIVE", "Content Security Policy uses unsafe directives", "Medium",
                             f"The response for {path} includes unsafe-inline or unsafe-eval.",
