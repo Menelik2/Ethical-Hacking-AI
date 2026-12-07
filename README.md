@@ -75,3 +75,8 @@ See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md)
 The API applies Alembic migrations at startup. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
 
 Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf`. The endpoint verifies scan ownership and records report downloads. Reports summarize only the passive checks performed; they are not a guarantee that an application is vulnerability-free.
+
+
+## API request limits
+
+The API uses database-backed fixed-window quotas shared across API instances: account registration (5 per source IP/hour), login (8 per source IP and normalized email/15 minutes), domain challenges (10/account/hour), scans (10/account/hour), and AI Copilot requests (30/account/hour). Exceeded quotas return HTTP 429 with a `Retry-After` header. The rate-limit keys are HMACed with the server JWT secret; the raw email/IP combination is not stored in the rate-limit table.
