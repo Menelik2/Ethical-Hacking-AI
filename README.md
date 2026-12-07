@@ -8,7 +8,7 @@ A defensive web-security platform for learners and authorized security professio
 - Resolve and validate every destination IP; reject loopback, private, link-local, multicast, reserved, and unspecified addresses.
 - Do not follow redirects during the initial assessment.
 - Initial checks are passive: HTTPS availability, TLS certificate metadata, and HTTP security headers. No exploit payloads, brute force, credential attacks, or destructive tests.
-- Keep scan workers isolated and rate-limited before enabling any additional checks.
+- Run scans through a separate database-backed worker; restrict worker egress to verified public HTTPS destinations before public deployment.
 
 ## Architecture
 
@@ -18,8 +18,9 @@ Next.js web client
 FastAPI application
        |-- Domain verification service (DNS TXT challenge)
        |-- Target policy / public-IP validation
-       |-- Passive assessment engine (TLS + headers)
-       |-- Scan result store (SQLite for local development)
+       |-- Durable scan queue (PostgreSQL)
+       |-- Separate worker process (TLS + headers only)
+       |-- Scan result store
        |-- AI Security Copilot (provider adapter; evidence-only context)
 ```
 
@@ -65,14 +66,14 @@ Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local` if need
 
 ## Current status
 
-This is an early development foundation, not production-ready. Accounts, DNS challenges, verified domains, and scan history are persisted; PostgreSQL is supported. The initial worker still runs as an in-process FastAPI background task. Before public deployment, add Alembic migrations, rate limiting, password recovery, CSRF/origin enforcement, audit logging, durable queue workers, isolated egress controls, backups, and monitoring. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
+This is an early development foundation, not production-ready. Accounts, DNS challenges, verified domains, and scan history are persisted; PostgreSQL is supported. Scan jobs are persisted in PostgreSQL and claimed by a separate worker process. The worker container drops Linux capabilities, uses a read-only root filesystem, and has no API listener. Running scans can be cancelled cooperatively after the bounded passive check returns. This is an early development foundation, not production-ready: network egress policy, stronger worker isolation, stale-job recovery, account recovery, backups, and monitoring remain required. The AI Copilot requires a backend provider key and currently provides advisory explanations only.
 
 See [Architecture](docs/ARCHITECTURE.md) and [Security policy](docs/SECURITY.md).
 
 
 ## Migrations, audit trail and reports
 
-The API applies Alembic migrations at startup. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
+The API and worker apply Alembic migrations at startup. Existing databases created by the earlier create-all bootstrap are stamped at the initial baseline, then missing tables are created. A persistent audit trail records account registration/login/logout, domain verification, Copilot requests, scan lifecycle, and report downloads. Signed-in users can inspect their own recent events at `GET /api/audit/me`.
 
 Completed scans can be exported as PDF at `GET /api/scans/{scan_id}/report.pdf`. The endpoint verifies scan ownership and records report downloads. Reports summarize only the passive checks performed; they are not a guarantee that an application is vulnerability-free.
 
