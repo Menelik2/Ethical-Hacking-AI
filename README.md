@@ -10,13 +10,14 @@ Ethical Hacking AI is a defensive security workspace for developers, learners, a
 | Find security and logic issues in a JS or TS snippet | [Function Reviewer](#function-reviewer) | Frontend |
 | Review network, database, or API settings | [Configuration Auditor](#configuration-auditor) | Frontend |
 | Find affected package versions or compare dependency scans after patching | [CVE Review](#cve-review) | Frontend |
+| Triage findings from Burp Suite, SQLmap, or Nikto | [Web Application Testing](#web-application-testing) | Frontend |
 | Review captured HTTP headers and prepare a disclosure | [HackerOne report drafts](#hackerone-report-drafts) | Frontend |
 | Inspect a page or site, triage findings, compare saved scans, or export a website report | [Verified URL Inspector](#verified-url-inspector) | Full app and DNS control of the hostname |
 | Ask for an explanation of scan evidence or help prioritizing fixes | [AI Security Copilot](#ai-security-copilot) | Full app and a provider API key |
 
 ## Install
 
-For the five browser tools, complete **Clone the repository** and **Start the frontend**. For saved website assessments or the Copilot, keep the frontend running and complete **Start the full app** as well.
+For the six browser tools, complete **Clone the repository** and **Start the frontend**. For saved website assessments or the Copilot, keep the frontend running and complete **Start the full app** as well.
 
 ### Clone the repository
 
@@ -37,7 +38,7 @@ npm install
 npm run dev
 ```
 
-When Next.js prints its local address, open the dashboard at <http://localhost:3000>. From the sign-in screen you can open Project Scanner, Configuration Auditor, CVE Review, or the HackerOne report editor directly. Function Reviewer is linked from Project Scanner. These five tools run in your browser without an account.
+When Next.js prints its local address, open the dashboard at <http://localhost:3000>. From the sign-in screen you can open Project Scanner, Configuration Auditor, CVE Review, Web Application Testing, or the HackerOne report editor directly. Function Reviewer is linked from Project Scanner. These six tools run in your browser without an account.
 
 **Try the installation.** Open Function Reviewer, choose **JavaScript**, paste the snippet below, and select **Review code**. You should see **Correctness** and **Assignment in a condition** on line 2. Change `=` to `===` and review it again. The finding should disappear. [Open Function Reviewer](http://localhost:3000/code-review)
 
@@ -126,6 +127,18 @@ Findings are grouped by component and installed version, with ecosystem and dist
 **Compare scans after a patch** accepts a baseline and follow-up JSON report from the same scanner. Use the same project and scan scope for both runs. Select **Compare reports** to see newly reported, still reported, and absent advisories by component, ecosystem, and environment. Each row shows all affected versions reported in each scan. An absent advisory needs verification against the installed package and vendor guidance.
 
 CVE Review reads the reports locally. Review the vendor guidance for your distribution or package ecosystem before choosing a fixed version.
+
+### Web Application Testing
+
+Select **Report file** and open one existing report of up to 4 MB and 5,000 findings. Search by hostname, title, severity, or reference. Each file replaces the current review. Processing takes place in the browser. [Open Web Application Testing](http://localhost:3000/web-testing)
+
+| Tool | Supported export | Fields shown |
+| --- | --- | --- |
+| Burp Suite | Issues XML | Issue name, hostname, reported severity, and serial number |
+| SQLmap | Results CSV with the original header row | Hostname, input location, and parameter for rows with a reported technique |
+| Nikto | JSON host record or array of host records with a `vulnerabilities` list | Finding message, hostname, and check ID |
+
+**Severity unspecified** means the source supplied no severity. For SQL injection findings, inspect the query associated with the reported parameter and verify that the application binds user-supplied values. The **Report draft** link opens a blank editor for recording confirmed evidence.
 
 ### Verified URL Inspector
 
