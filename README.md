@@ -2,16 +2,21 @@
 
 Ethical Hacking AI is a defensive security workspace for developers, learners, and authorized security teams.
 
-| Tool | Install needed |
-| --- | --- |
-| [Project Scanner](#project-scanner) for local files and dependency advisories | Frontend |
-| [Function Reviewer](#function-reviewer) for JavaScript and TypeScript snippets | Frontend |
-| [HackerOne report drafts](#hackerone-report-drafts) and captured HTTP evidence | Frontend |
-| [Configuration Auditor](#configuration-auditor) for network, database, and API configuration files | Frontend |
-| [CVE Review](#cve-review) for imported dependency vulnerability reports | Frontend |
-| [Verified URL Inspector](#verified-url-inspector) for a website you control | Full app |
+## Choose a tool
+
+| What you want to do | Tool and instructions | Setup |
+| --- | --- | --- |
+| Check a project folder, source files, or pinned dependencies | [Project Scanner](#project-scanner) | Frontend |
+| Find security and logic issues in a JS or TS snippet | [Function Reviewer](#function-reviewer) | Frontend |
+| Review network, database, or API settings | [Configuration Auditor](#configuration-auditor) | Frontend |
+| Find affected package versions or compare dependency scans after patching | [CVE Review](#cve-review) | Frontend |
+| Review captured HTTP headers and prepare a disclosure | [HackerOne report drafts](#hackerone-report-drafts) | Frontend |
+| Inspect a page or site, triage findings, compare saved scans, or export a website report | [Verified URL Inspector](#verified-url-inspector) | Full app and DNS control of the hostname |
+| Ask for an explanation of scan evidence or help prioritizing fixes | [AI Security Copilot](#ai-security-copilot) | Full app and a provider API key |
 
 ## Install
+
+For the five browser tools, complete **Clone the repository** and **Start the frontend**. For saved website assessments or the Copilot, keep the frontend running and complete **Start the full app** as well.
 
 ### Clone the repository
 
@@ -32,7 +37,16 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The [Project Scanner](http://localhost:3000/project-scan), [Function Reviewer](http://localhost:3000/code-review), and [HackerOne report editor](http://localhost:3000/bug-report) work without a server or account.
+When Next.js prints its local address, open the dashboard at <http://localhost:3000>. From the sign-in screen you can open Project Scanner, Configuration Auditor, CVE Review, or the HackerOne report editor directly. Function Reviewer is linked from Project Scanner. These five tools run in your browser without an account.
+
+**Try the installation.** Open Function Reviewer, choose **JavaScript**, paste the snippet below, and select **Review code**. You should see **Correctness** and **Assignment in a condition** on line 2. Change `=` to `===` and review it again. The finding should disappear. [Open Function Reviewer](http://localhost:3000/code-review)
+
+```js
+function isReady(state) {
+  if (state = "ready") return true
+  return false
+}
+```
 
 ### Start the full app
 
@@ -46,6 +60,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48)); print(secrets.toke
 In the root `.env`, set `JWT_SECRET` to the first generated value and `POSTGRES_PASSWORD` to the second. Keep `COOKIE_SECURE=false` for local HTTP. On PowerShell, use `Copy-Item backend/.env.example .env` and `py -3` in place of `python3`.
 
 ```bash
+docker compose config --quiet
 docker compose up --build -d
 docker compose ps
 curl -fsS http://localhost:8000/health
@@ -53,7 +68,7 @@ curl -fsS http://localhost:8000/health
 
 Compose starts PostgreSQL, the FastAPI service, the scan worker, and its egress proxy. Wait for [the API health endpoint](http://localhost:8000/health) to return `"status":"ok"` and for the worker to be running. Use `localhost` in both the dashboard and API URLs so session cookies work. If you need to set the API URL explicitly, create `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000` and restart the frontend.
 
-Open [the dashboard](http://localhost:3000) and create an account with a password of at least 12 characters. For startup or queue issues, check `docker compose logs --tail=50 api worker egress-proxy`. To stop, press Ctrl+C in the frontend terminal and run `docker compose down` from the repository root. The PostgreSQL volume retains your accounts and scans.
+Open [the dashboard](http://localhost:3000) and create an account with a password of at least 12 characters. For startup or queue issues, check `docker compose logs --tail=50 api worker egress-proxy`. To stop, press Ctrl+C in the frontend terminal and run `docker compose down` from the repository root. The PostgreSQL volume retains your accounts and scans. On your next visit, run `docker compose up -d` at the repository root and `npm run dev` in `frontend/`. Reuse your existing `.env`.
 
 ## How to use
 
@@ -82,23 +97,29 @@ Each run examines up to 2,500 supported files, with limits of 2 MB per file and 
 
 ### Function Reviewer
 
-Open [the Function Reviewer](http://localhost:3000/code-review) from Project Scanner and paste a JavaScript, TypeScript, JSX, or TSX snippet. It parses up to 100,000 characters locally and reports selected risks and logic errors, including async callbacks passed to `forEach`, assignments in conditions, returns in `finally`, raw HTML insertion, and disabled TLS verification. Select a finding’s line to highlight it in the editor, or export finding metadata as JSON. The checks are syntax-based and need review in context.
+1. Open **Function Reviewer** from Project Scanner, select the language, and paste up to 100,000 characters of JavaScript, TypeScript, JSX, or TSX. [Open Function Reviewer](http://localhost:3000/code-review)
+2. Select **Review code**. Filter **Show** to **Security** for dynamic evaluation, raw HTML insertion, TLS verification, and weak hashes. Choose **Correctness** for assignments in conditions, asynchronous callbacks in `forEach`, asynchronous Promise executors, returns in `finally`, and duplicate literal switch cases.
+3. Select a finding’s line and column to highlight the source. Review its suggested change in context, edit the snippet, and run the review again. **Export JSON** saves finding metadata when findings are present.
 
 ### Configuration Auditor
 
-Open [the Configuration Auditor](http://localhost:3000/configuration-audit) from the dashboard. Select a format, paste an artifact or open a local file, and choose **Review configuration**. The auditor runs 57 checks across these formats:
+Select **Configuration format** before loading your file. Use **Open a local file** or paste up to 150,000 characters into **Configuration text**, then select **Review configuration**. Choose the profile that matches the artifact. [Open Configuration Auditor](http://localhost:3000/configuration-audit)
 
-| Area | Formats | Checks |
-| --- | --- | ---: |
-| Network | Docker Compose and Kubernetes manifests | 18 |
-| Database | PostgreSQL settings, pg_hba.conf rules, MySQL server settings, and Redis configuration | 18 |
-| API | OpenAPI 3 in YAML or JSON | 21 |
+| Profile | What to supply | What to review | Checks |
+| --- | --- | --- | ---: |
+| Docker Compose | Compose YAML with a `services` section | Published ports, host networking, and privileges | 10 |
+| Kubernetes manifests | Workload or Service manifests in YAML | Pod networking, container privileges, and exposed services | 8 |
+| postgresql.conf | PostgreSQL server settings | Listener addresses, TLS, password hashing, logging, and timeouts | 5 |
+| pg_hba.conf | PostgreSQL client authentication records | Source ranges, authentication methods, and transport rules | 4 |
+| MySQL server configuration | Server settings such as the `[mysqld]` section of `my.cnf` | Bind address, secure transport, grants, and file operations | 5 |
+| redis.conf | Redis server directives | Protected mode, bind addresses, plaintext ports, and idle timeout | 4 |
+| OpenAPI 3 specification | An OpenAPI 3 document in YAML or JSON | Declared security, server URLs, and operation definitions | 21 |
 
-Expand your review with **Show all checks**, or use **Export JSON** to save results and locations. The auditor reads the supplied text locally and uses configuration values as evidence. Network and database reachability, effective runtime rules, and API behavior require separate validation. Reports include locations, check names, and remediation guidance.
+The results list flagged checks with locations and remediation. Select **Show all checks** to see every rule evaluated for that profile. **Export JSON** saves the full result. To verify a configuration change, review the revised file and confirm the effective setting in your deployment.
 
 ### CVE Review
 
-Open [CVE Review](http://localhost:3000/cve-review) from the dashboard and choose JSON exports from Trivy, Grype, or Project Scanner. Select up to eight files at a time. Each successful import replaces the current review, and identical findings from the same scanner are combined when their component, version, environment, severity, and reported fixes match.
+Open [CVE Review](http://localhost:3000/cve-review) from the dashboard and choose JSON exports from Trivy, Grype, or Project Scanner. Select **Choose JSON reports** and import up to eight files at a time, up to 8 MB each and 20 MB total. To produce a compatible report in this app, enable **Check published dependency advisories** in Project Scanner, scan a supported lockfile or pinned requirements file, and choose **Export JSON**. Each successful import replaces the current review, and identical findings from the same scanner are combined when their component, version, environment, severity, and reported fixes match.
 
 Findings are grouped by component and installed version, with ecosystem and distribution context where the source report supplies it. Search by component, installed version, or advisory ID. Use **Fix availability** to prioritize findings with reported fixed versions, or export the normalized review as JSON. Trivy and Grype reports can include vendor-specific fixes. Project Scanner exports supply advisory IDs and affected dependencies. Use the linked advisory for fix information when the report leaves that field blank.
 
@@ -116,9 +137,9 @@ CVE Review reads the reports locally. Review the vendor guidance for your distri
 
 Open **Page diagnostics** to trace unavailable pages and server errors to links on inspected pages and to see security header observations by route. The **Show pages** filter narrows the view to response or header issues. Expand a row to draft a report with that page’s URL and observations. JSON exports include the page diagnostics.
 
-Use **Compare assessments** to select an earlier completed scan of the same hostname and page scope. Review findings newly observed, still observed, or no longer observed, and check for differences in coverage.
+In **Assessment history**, open the newer completed scan. In **Compare assessments**, select an earlier **Baseline assessment** of the same hostname and page scope and choose **Compare findings**. Review findings newly observed, still observed, or no longer observed, and check for differences in coverage.
 
-Completed scans include **53 website checks** on the initial response. Expand the checks to see observations across transport, redirects, HTTP headers, browser policies, cookies, caching, and HTML resources. Checks that lack the relevant response data are marked **Not evaluated**. JSON exports include the full check table, and PDF exports include coverage totals. The checks use the existing response and bounded HTML sample.
+Before a completed scan is selected, the dashboard displays **Example security findings**. Completed scans include **53 website checks** on the initial response. Expand the checks to see observations across transport, redirects, HTTP headers, browser policies, cookies, caching, and HTML resources. Checks that lack the relevant response data are marked **Not evaluated**. JSON exports include the full check table, and PDF exports include coverage totals. The checks use the existing response and bounded HTML sample.
 
 Use a direct HTTPS URL on port 443 without credentials, query parameters, or a fragment. Single-page inspections collect TLS, header, cookie, and HTML observations from the submitted page. Redirects and linked pages are outside the scope of that inspection.
 
@@ -126,9 +147,15 @@ Use a direct HTTPS URL on port 443 without credentials, query parameters, or a f
 
 Open [the report workspace](http://localhost:3000/bug-report) to document your own evidence. From the signed-in dashboard, choose **New report draft** or expand a verified website finding and choose **Draft HackerOne report** to bring over its observation and remediation. Add the program name, affected asset, steps you performed, and impact you confirmed. Review the program scope and remove sensitive data before submitting.
 
-Open **HTTP response evidence tools** to review a captured response or compare two captured responses. The browser checks the supplied headers locally and can add observations to the draft. The summary omits raw header values and response bodies. It describes the samples you supplied, so record the actual test context and confirmed impact separately.
+1. Expand **HTTP response evidence tools** and paste headers from an existing capture into **First HTTP response**. Select **Review headers**, or paste another capture into **Second HTTP response** and select **Compare responses**.
+2. Select **Add summary to draft**. The summary omits raw header values and response bodies. Add the actual test context, steps you performed, and confirmed impact.
+3. Select **Redact common secrets**, review the Markdown preview, and complete the program scope and sensitive-data checkboxes. **Copy Markdown** or **Download draft** before closing the editor. Submit the reviewed report through the program’s reporting channel.
 
-The workspace offers common-secret redaction, a Markdown preview, and copy and download actions. Review the draft manually because automatic redaction covers common patterns. Draft edits stay in the browser tab until you leave or close the editor. Submit the reviewed report through the program's authorized reporting channel.
+### AI Security Copilot
+
+1. Complete the full app setup and configure a provider key on the backend. [Provider setup](#configure-the-ai-copilot)
+2. Sign in and find **AI Security Copilot** on the dashboard. When it shows **CONNECTED**, select **Explain important security headers**, or type a question and select **Ask AI**.
+3. For advice about your own scan, open a completed scan in **Assessment history** and select **Prioritize my latest scan findings**. The backend sends your question, the selected hostname, summary, available crawl counts, and up to 30 findings to the configured provider. Check the suggested remediation against the recorded evidence.
 
 ## Safety model
 
