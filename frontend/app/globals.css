@@ -49,3 +49,21 @@ a.project-entry { margin-top: 16px; padding: 0; }
   .top-actions .avatar.small { display: none; }
   .findings-panel > .panel-heading, .findings-panel .heading-actions { flex-wrap: wrap; }
 }
+
+.triage-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin: 12px 0; }
+.triage-controls label { display: grid; gap: 5px; flex: 1 1 110px; min-width: 0; color: #adbed0; font-size: 12px; }
+.triage-controls input, .triage-controls select {
+  min-width: 0; width: 100%; padding: 7px 9px; color: var(--text);
+  background: #0c1420; border: 1px solid #395167; border-radius: 5px;
+  font: inherit;
+}
+.triage-count, .comparison-results p { margin: 8px 0; color: #adbed0; font-size: 12px; line-height: 1.5; }
+.triage-more { margin: 8px 0 12px; }
+.comparison-form label { flex: 0 1 230px; }
+.comparison-form button { min-height: 32px; }
+.comparison-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.comparison-columns > section { padding: 10px; border: 1px solid var(--line); border-radius: 7px; overflow-wrap: anywhere; }
+.comparison-columns h4 { margin: 0 0 8px; }
+.comparison-columns ul { margin: 0; padding-left: 18px; }
+.comparison-columns li + li { margin-top: 8px; }
+.comparison-columns li span { color: #adbed0; }

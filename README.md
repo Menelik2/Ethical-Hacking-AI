@@ -87,8 +87,10 @@ Open [the Function Reviewer](http://localhost:3000/code-review) from Project Sca
 1. Start [the full app](#start-the-full-app) and sign in to the dashboard.
 2. Under **Verified URL Inspector**, enter a public HTTPS URL such as `https://example.com/docs` on a domain you control, then select **Start assessment**. A full URL inspects one page. A bare hostname starts a bounded site assessment that can also inventory an OpenAPI specification.
 3. For a new domain, add the displayed TXT record to its DNS settings. Once it resolves, select **Verify and inspect**. Previously verified domains can start an assessment directly.
-4. When the worker finishes, expand a finding to see observations and suggested remediation. For pending jobs, select the assessment in **Assessment history** to refresh its status.
+4. When the worker finishes, use **Search findings** and the category and severity filters to triage the results. Findings are ordered by severity. Expand a finding to see observations and remediation. For pending jobs, select the assessment in **Assessment history** to refresh its status.
 5. Use **Download PDF** or **Export JSON** to save the completed assessment. Use **Draft HackerOne report** inside a finding to carry its evidence into the editor.
+
+Use **Compare assessments** to select an earlier completed scan of the same hostname and page scope. Review findings newly observed, still observed, or no longer observed, and check for differences in coverage.
 
 Completed scans include **53 website checks** on the initial response. Expand the checks to see observations across transport, redirects, HTTP headers, browser policies, cookies, caching, and HTML resources. Checks that lack the relevant response data are marked **Not evaluated**. JSON exports include the full check table, and PDF exports include coverage totals. The checks use the existing response and bounded HTML sample.
 
