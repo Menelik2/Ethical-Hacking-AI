@@ -46,7 +46,7 @@ Start here to use the six browser tools on your own computer. You can review cod
 | Find security and logic issues in a JS or TS snippet | [Function Reviewer](#function-reviewer) | Frontend |
 | Review network, database, or API settings | [Configuration Auditor](#configuration-auditor) | Frontend |
 | Find affected package versions or compare dependency scans after patching | [CVE Review](#cve-review) | Frontend |
-| Triage findings from Burp Suite, SQLmap, or Nikto | [Web Application Testing](#web-application-testing) | Frontend |
+| Triage imported scan reports, review HAR captures, or check security.txt | [Web Application Testing](#web-application-testing) | Frontend |
 | Review captured HTTP headers and prepare a disclosure | [HackerOne report drafts](#hackerone-report-drafts) | Frontend |
 | Inspect a page or site, triage findings, compare saved scans, or export a website report | [Verified URL Inspector](#verified-url-inspector) | Full app and DNS control of the hostname |
 | Ask for an explanation of scan evidence or help prioritizing fixes | [AI Security Copilot](#ai-security-copilot) | Full app and a provider API key |
@@ -128,6 +128,18 @@ Select **Report file** and open one existing report of up to 4 MB and 5,000 find
 | Nikto | JSON host record or array of host records with a `vulnerabilities` list | Finding message, hostname, and check ID |
 
 **Severity unspecified** means the source supplied no severity. For SQL injection findings, inspect the query associated with the reported parameter and verify that the application binds user-supplied values. The **Report draft** link opens a blank editor for recording confirmed evidence.
+
+#### HAR traffic review
+
+1. Open your browser’s developer tools, select **Network**, use your app, and export the captured requests as a HAR file.
+2. In **Web Application Testing**, choose **HAR capture**. The limit is 8 MB and 20,000 entries.
+3. Review counts by hostname. Check HTTP requests for unintended plaintext traffic and correlate 5xx responses with server logs. A missing status can mean a request was cancelled or the capture was incomplete. The summary shows hostnames and counts and keeps URLs, headers, cookies, and bodies out of the results.
+
+#### security.txt contact check
+
+1. Save a local copy of your site’s unsigned `/.well-known/security.txt` disclosure policy.
+2. In **Web Application Testing**, choose **security.txt file**. The checker accepts up to 128 KB and reviews the format of Contact fields and the Expires timestamp.
+3. Correct any flagged fields and import the revised file. Confirm the published address reaches the team that handles vulnerability reports.
 
 ### Verified URL Inspector
 

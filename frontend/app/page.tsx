@@ -331,7 +331,7 @@ export default function Home() {
           <section className="panel bug-report-panel" aria-labelledby="web-testing-heading">
             <div>
               <h3 id="web-testing-heading">Web Application Testing</h3>
-              <p>Review existing Burp Suite, SQLmap, and Nikto findings locally.</p>
+              <p>Review assessment reports, HAR captures, and security.txt contacts locally.</p>
             </div>
             <Link href="/web-testing" className="text-action">Open Web Application Testing <ArrowUpRight size={15}/></Link>
           </section>

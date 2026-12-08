@@ -5,6 +5,7 @@ import { ArrowLeft, FileSearch } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import layout from "../project-scan/project.module.css";
 import styles from "../cve-review/review.module.css";
+import { ArtifactReviews } from "./ArtifactReviews";
 import { maxReportBytes, parseWebReport } from "./reports";
 
 export default function WebTesting() {
@@ -39,7 +40,7 @@ export default function WebTesting() {
     <header className={layout.topbar}><Link href="/"><ArrowLeft size={16}/> Security dashboard</Link><Link href="/bug-report">Report draft</Link></header>
     <div className={layout.content}>
       <section className={layout.hero}><div><div className={layout.symbol}><FileSearch size={26}/></div>
-        <h1>Web Application Testing</h1><p>Review findings from an existing web assessment. Files stay in your browser.</p>
+        <h1>Web Application Testing</h1><p>Review assessment reports, browser traffic, and disclosure contacts. Files stay in your browser.</p>
       </div></section>
       <section className={`${layout.card} ${styles.importer}`}>
         <h2>Import a web testing report</h2>
@@ -48,7 +49,7 @@ export default function WebTesting() {
         <p role="status">{busy ? "Reading report…" : report && `${report.tool} · ${report.findings.length} findings · ${report.skipped} entries skipped`}</p>
         {error && <p role="alert">{error}</p>}
       </section>
-      {report && <section className={layout.card}><h2>Reported findings</h2>
+      {report && <section className={`${layout.card} ${styles.importer}`}><h2>Reported findings</h2>
         {report.tool === "SQLmap" && <p>Trace the reported input to its database query. Bind values using prepared statements and add a regression test for the affected code path.</p>}
         <div className={styles.filters}><label>Search findings<input type="search" value={search} onChange={event => { setSearch(event.target.value); setLimit(50); }}/></label></div>
         <p>Showing {Math.min(visible.length, limit)} of {visible.length} matching findings.</p>
@@ -57,6 +58,7 @@ export default function WebTesting() {
         </div></li>)}</ul>
         {visible.length > limit && <button type="button" onClick={() => setLimit(limit + 50)}>Show more findings</button>}
       </section>}
+      <ArtifactReviews/>
     </div>
   </main>;
 }
