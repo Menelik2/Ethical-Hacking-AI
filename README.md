@@ -102,6 +102,8 @@ Open [CVE Review](http://localhost:3000/cve-review) from the dashboard and choos
 
 Findings are grouped by component and installed version, with ecosystem and distribution context where the source report supplies it. Search by component, installed version, or advisory ID. Use **Fix availability** to prioritize findings with reported fixed versions, or export the normalized review as JSON. Trivy and Grype reports can include vendor-specific fixes. Project Scanner exports supply advisory IDs and affected dependencies. Use the linked advisory for fix information when the report leaves that field blank.
 
+**Compare scans after a patch** accepts a baseline and follow-up JSON report from the same scanner. Use the same project and scan scope for both runs. Select **Compare reports** to see newly reported, still reported, and absent advisories by component, ecosystem, and environment. Each row shows all affected versions reported in each scan. An absent advisory needs verification against the installed package and vendor guidance.
+
 CVE Review reads the reports locally. Review the vendor guidance for your distribution or package ecosystem before choosing a fixed version.
 
 ### Verified URL Inspector
