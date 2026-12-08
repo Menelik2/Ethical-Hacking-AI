@@ -2,6 +2,42 @@
 
 Ethical Hacking AI is a defensive security workspace for developers, learners, and authorized security teams.
 
+## Install
+
+Start here to use the six browser tools on your own computer. You can review code, configuration files, and saved scan reports without signing in. For the website inspector or AI Copilot, complete these steps first and then follow the [full app setup](#start-the-full-app).
+
+1. **Install Git and Node.js LTS.** Node.js includes npm. Open Terminal on macOS or Linux, or Command Prompt on Windows. Run these commands one line at a time. Each should print a version number. [Download Git](https://git-scm.com/downloads) · [Download Node.js](https://nodejs.org/en/download)
+
+   ```bash
+   git --version
+   node --version
+   npm --version
+   ```
+
+2. **Download the project.** In the same terminal, run the following commands. If you already have a copy, open its `frontend` folder in your terminal and go to step 3.
+
+   ```bash
+   git clone https://github.com/Menelik2/Ethical-Hacking-AI.git
+   cd Ethical-Hacking-AI/frontend
+   ```
+
+3. **Install the app and start it.** Wait for the first command to finish before running the second. Leave this terminal open while you use the app.
+
+   ```bash
+   npm install
+   npm run dev
+   ```
+
+4. **Open the dashboard.** Click the address next to **Local** in the terminal, usually <http://localhost:3000>. On the welcome screen, select **Open Web Application Testing** to try the example below.
+
+### Try your first report
+
+1. Click **Report file**. In the file picker, open the `Ethical-Hacking-AI` folder you downloaded, then `docs` → `examples` → `nikto-demo.json`. This sample contains one fictional finding. [View the sample file](docs/examples/nikto-demo.json)
+2. Under **Reported findings**, look for **Content-Security-Policy header missing** on `demo.example`. Type `demo.example` into **Search findings**. You should see **Showing 1 of 1 matching findings**.
+3. To try your own report, click **Report file** again and select an existing Burp Suite issues XML, SQLmap results CSV, or Nikto JSON file. The page reads the file in your browser. [Supported report formats](#web-application-testing)
+
+**Stop and restart.** Press Ctrl+C in the terminal to stop the app. Next time, open a terminal in `Ethical-Hacking-AI/frontend`, run `npm run dev`, and open the local address again.
+
 ## Choose a tool
 
 | What you want to do | Tool and instructions | Setup |
@@ -14,62 +50,6 @@ Ethical Hacking AI is a defensive security workspace for developers, learners, a
 | Review captured HTTP headers and prepare a disclosure | [HackerOne report drafts](#hackerone-report-drafts) | Frontend |
 | Inspect a page or site, triage findings, compare saved scans, or export a website report | [Verified URL Inspector](#verified-url-inspector) | Full app and DNS control of the hostname |
 | Ask for an explanation of scan evidence or help prioritizing fixes | [AI Security Copilot](#ai-security-copilot) | Full app and a provider API key |
-
-## Install
-
-For the six browser tools, complete **Clone the repository** and **Start the frontend**. For saved website assessments or the Copilot, keep the frontend running and complete **Start the full app** as well.
-
-### Clone the repository
-
-Install Git, Node.js 20, and npm. Node.js 20 is the version used in CI.
-
-```bash
-git clone https://github.com/Menelik2/Ethical-Hacking-AI.git
-cd Ethical-Hacking-AI
-```
-
-### Start the frontend
-
-From the repository root, run these commands and keep the terminal open:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-When Next.js prints its local address, open the dashboard at <http://localhost:3000>. From the sign-in screen you can open Project Scanner, Configuration Auditor, CVE Review, Web Application Testing, or the HackerOne report editor directly. Function Reviewer is linked from Project Scanner. These six tools run in your browser without an account.
-
-**Try the installation.** Open Function Reviewer, choose **JavaScript**, paste the snippet below, and select **Review code**. You should see **Correctness** and **Assignment in a condition** on line 2. Change `=` to `===` and review it again. The finding should disappear. [Open Function Reviewer](http://localhost:3000/code-review)
-
-```js
-function isReady(state) {
-  if (state = "ready") return true
-  return false
-}
-```
-
-### Start the full app
-
-For sign-in, saved assessments, and the Verified URL Inspector, also install Docker with Compose v2 and Python 3. In a second terminal at the repository root, create the local configuration on a fresh checkout:
-
-```bash
-cp backend/.env.example .env
-python3 -c "import secrets; print(secrets.token_urlsafe(48)); print(secrets.token_urlsafe(32))"
-```
-
-In the root `.env`, set `JWT_SECRET` to the first generated value and `POSTGRES_PASSWORD` to the second. Keep `COOKIE_SECURE=false` for local HTTP. On PowerShell, use `Copy-Item backend/.env.example .env` and `py -3` in place of `python3`.
-
-```bash
-docker compose config --quiet
-docker compose up --build -d
-docker compose ps
-curl -fsS http://localhost:8000/health
-```
-
-Compose starts PostgreSQL, the FastAPI service, the scan worker, and its egress proxy. Wait for [the API health endpoint](http://localhost:8000/health) to return `"status":"ok"` and for the worker to be running. Use `localhost` in both the dashboard and API URLs so session cookies work. If you need to set the API URL explicitly, create `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000` and restart the frontend.
-
-Open [the dashboard](http://localhost:3000) and create an account with a password of at least 12 characters. For startup or queue issues, check `docker compose logs --tail=50 api worker egress-proxy`. To stop, press Ctrl+C in the frontend terminal and run `docker compose down` from the repository root. The PostgreSQL volume retains your accounts and scans. On your next visit, run `docker compose up -d` at the repository root and `npm run dev` in `frontend/`. Reuse your existing `.env`.
 
 ## How to use
 
@@ -101,6 +81,15 @@ Each run examines up to 2,500 supported files, with limits of 2 MB per file and 
 1. Open **Function Reviewer** from Project Scanner, select the language, and paste up to 100,000 characters of JavaScript, TypeScript, JSX, or TSX. [Open Function Reviewer](http://localhost:3000/code-review)
 2. Select **Review code**. Filter **Show** to **Security** for dynamic evaluation, raw HTML insertion, TLS verification, and weak hashes. Choose **Correctness** for assignments in conditions, asynchronous callbacks in `forEach`, asynchronous Promise executors, returns in `finally`, and duplicate literal switch cases.
 3. Select a finding’s line and column to highlight the source. Review its suggested change in context, edit the snippet, and run the review again. **Export JSON** saves finding metadata when findings are present.
+
+**Try a sample function.** Open Function Reviewer, choose **JavaScript**, paste the snippet below, and select **Review code**. You should see **Correctness** and **Assignment in a condition** on line 2. Change `=` to `===` and review it again. The finding should disappear. [Open Function Reviewer](http://localhost:3000/code-review)
+
+```js
+function isReady(state) {
+  if (state = "ready") return true
+  return false
+}
+```
 
 ### Configuration Auditor
 
@@ -169,6 +158,42 @@ Open [the report workspace](http://localhost:3000/bug-report) to document your o
 1. Complete the full app setup and configure a provider key on the backend. [Provider setup](#configure-the-ai-copilot)
 2. Sign in and find **AI Security Copilot** on the dashboard. When it shows **CONNECTED**, select **Explain important security headers**, or type a question and select **Ask AI**.
 3. For advice about your own scan, open a completed scan in **Assessment history** and select **Prioritize my latest scan findings**. The backend sends your question, the selected hostname, summary, available crawl counts, and up to 30 findings to the configured provider. Check the suggested remediation against the recorded evidence.
+
+## Start the full app
+
+Complete the [browser installation](#install) first. Keep that terminal open. The steps below add sign-in, saved website assessments, and the background scan worker.
+
+1. **Install Docker with Compose v2 and Python 3.** Start Docker. Open a second terminal **in the `Ethical-Hacking-AI` folder**, where you can see `docker-compose.yml`. Run `docker compose version` to check that Compose is available.
+
+2. **Create your settings on the first run.** If you already configured the root `.env`, keep it and go to step 4. On macOS or Linux, run the following commands. Keep the two generated values private.
+
+   ```bash
+   cp backend/.env.example .env
+   python3 -c "import secrets; print(secrets.token_urlsafe(48)); print(secrets.token_urlsafe(32))"
+   ```
+
+   On Windows, run these commands in Command Prompt or PowerShell.
+
+   ```powershell
+   copy backend\.env.example .env
+   py -3 -c "import secrets; print(secrets.token_urlsafe(48)); print(secrets.token_urlsafe(32))"
+   ```
+
+3. **Save your settings.** Open the root `.env` in a text editor. Replace the value after `JWT_SECRET=` with the first generated value and the value after `POSTGRES_PASSWORD=` with the second. Keep `COOKIE_SECURE=false` for local HTTP. Save the file.
+
+4. **Start the services.** These commands start the database, API, worker, and egress proxy. The first build may take a few minutes.
+
+   ```bash
+   docker compose config --quiet
+   docker compose up --build -d
+   docker compose ps
+   ```
+
+5. **Check that the app is ready.** Open <http://localhost:8000/health> and look for `"status":"ok"`. Check that `worker` is running in the Compose output. Open <http://localhost:3000>, choose **Create account**, and use a password of at least 12 characters. For your first website assessment, follow the [Verified URL Inspector steps](#verified-url-inspector).
+
+Use `localhost` for both addresses so session cookies work. If you need to set the API address explicitly, add `NEXT_PUBLIC_API_URL=http://localhost:8000` to `frontend/.env.local` and restart the frontend. If a website assessment stays queued, run `docker compose logs --tail=50 api worker egress-proxy` from the repository root.
+
+**Stop and restart the full app.** Stop the frontend with Ctrl+C. From the repository root, run `docker compose down`. The database volume retains your accounts and scans. Next time, run `docker compose up -d` at the root and `npm run dev` in `frontend/` in a second terminal.
 
 ## Safety model
 

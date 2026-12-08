@@ -1,0 +1,9 @@
+{
+  "host": "demo.example",
+  "vulnerabilities": [
+    {
+      "id": "demo-01",
+      "msg": "Content-Security-Policy header missing"
+    }
+  ]
+}
