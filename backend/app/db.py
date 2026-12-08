@@ -36,7 +36,8 @@ def init_db() -> None:
         # Legacy create-all databases already contain the pre-queue schema.
         # Create any missing baseline tables, stamp that known baseline, then
         # apply newer migrations so existing scan tables gain queue columns.
-        Base.metadata.create_all(bind=engine)
+        baseline_tables = ("users", "domain_challenges", "verified_domains", "scans", "audit_events", "rate_limit_buckets")
+        Base.metadata.create_all(bind=engine, tables=[Base.metadata.tables[name] for name in baseline_tables])
         command.stamp(config, "0002_rate_limit_buckets")
         command.upgrade(config, "head")
     else:

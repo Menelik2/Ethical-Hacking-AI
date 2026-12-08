@@ -138,7 +138,7 @@ Set `AI_API_KEY` in the root `.env` for Docker Compose or in `backend/.env` for 
 
 ## Accounts and database
 
-The API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Choose Beginner or Professional workspace mode during registration.
+The API now supports email/password registration and login. Passwords are hashed with Argon2; browser sessions use HttpOnly cookies. Each account owns its verified domains and scan history. Sign-out revokes the current session on the server until its token expires. API responses use Cache-Control: no-store. Choose Beginner or Professional workspace mode during registration.
 
 The [full app installation](#start-the-full-app) runs the API and worker against the same PostgreSQL database. Use `COOKIE_SECURE=true` when serving the API over HTTPS.
 
@@ -177,7 +177,7 @@ Completed website scans can be exported as PDF through `GET /api/scans/{scan_id}
 
 ## API request limits
 
-The API uses database-backed fixed-window quotas shared across API instances: account registration (5 per source IP/hour), login (8 per source IP and normalized email/15 minutes), domain challenges (10/account/hour), scans (10/account/hour), and AI Copilot requests (30/account/hour). Exceeded quotas return HTTP 429 with a `Retry-After` header. The rate-limit keys are HMACed with the server JWT secret; the raw email/IP combination is not stored in the rate-limit table.
+The API uses database-backed fixed-window quotas shared across API instances: account registration (5 per source IP/hour), login (8 per source IP and normalized email, 40 per source IP across emails, and 24 per normalized email across IPs, each per 15 minutes), domain challenges (10/account/hour), scans (10/account/hour), and AI Copilot requests (30/account/hour). Exceeded quotas return HTTP 429 with a `Retry-After` header. The rate-limit keys are HMACed with the server JWT secret; the rate-limit table stores keyed digests in place of raw emails and IP addresses.
 
 ## Scan queue and cancellation
 

@@ -67,19 +67,30 @@ def normalize_inspection_url(value: str) -> tuple[str, str]:
     return hostname, encoded
 
 
+def is_public_address(value: str) -> bool:
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.is_site_local or address.scope_id is not None:
+            return False
+        address = address.ipv4_mapped or address
+    return address.is_global and not (address.is_multicast or address.is_reserved)
+
+
 def resolve_public_addresses(hostname: str) -> list[str]:
     """Resolve A/AAAA records and reject the host if any answer is non-public."""
     addresses: set[str] = set()
     try:
         for item in socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM):
-            addresses.add(item[4][0].split("%")[0])
+            addresses.add(item[4][0])
     except socket.gaierror as exc:
         raise ValueError("Hostname did not resolve to an address.") from exc
     if not addresses:
         raise ValueError("Hostname has no usable address.")
     for value in addresses:
-        ip = ipaddress.ip_address(value)
-        if not ip.is_global:
+        if not is_public_address(value):
             raise ValueError("Target resolves to a non-public IP address and is blocked.")
     return sorted(addresses)
 

@@ -64,6 +64,8 @@ export default function Home() {
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [workspaceMode, setWorkspaceMode] = useState<"beginner"|"professional">("beginner");
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutMessage, setLogoutMessage] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [latestScanId, setLatestScanId] = useState<string|null>(null);
   const [scanHistory, setScanHistory] = useState<ScanHistoryItem[]>([]);
@@ -121,8 +123,21 @@ export default function Home() {
   }
 
   async function signOut() {
-    try { await request("/api/auth/logout", {}); }
-    finally { setAuthUser(null); setScanResult(null); setLatestScanId(null); }
+    setSigningOut(true);
+    setLogoutMessage("");
+    try {
+      const response = await fetch(API + "/api/auth/logout", { method: "POST", credentials: "include" });
+      if (!response.ok && response.status !== 401) throw new Error();
+      setAuthUser(null);
+      setScanResult(null);
+      setLatestScanId(null);
+      setScanHistory([]);
+      setAuditEvents([]);
+    } catch {
+      setLogoutMessage("Could not complete sign-out. Try again.");
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   async function askCopilot(question?: string) {
@@ -223,8 +238,9 @@ export default function Home() {
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><div className="crumb"><span>Workspace</span><ChevronRight size={14}/><strong>{active}</strong></div><div className="top-actions"><Link href="/project-scan" className="text-action">Project Scanner <ArrowUpRight size={14}/></Link><span className="status-pill"><i/> All systems operational</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><button className="signout-button" onClick={signOut}>Sign out</button><div className="avatar small">EH</div></div></header>
+        <header className="topbar"><div className="crumb"><span>Workspace</span><ChevronRight size={14}/><strong>{active}</strong></div><div className="top-actions"><Link href="/project-scan" className="text-action">Project Scanner <ArrowUpRight size={14}/></Link><span className="status-pill"><i/> All systems operational</span><button className="icon-button" aria-label="Notifications"><Bell size={18}/></button><button className="signout-button" disabled={signingOut} onClick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</button><div className="avatar small">EH</div></div></header>
         <div className="content">
+          {logoutMessage && <p className="message" role="alert">{logoutMessage}</p>}
           <div className="welcome-row"><div><div className="eyebrow"><span className="pulse"/> SECURITY COMMAND CENTER</div><h1>Good evening. <span>Stay one step ahead.</span></h1><p className="subtitle">Your security overview, insights, and authorized assessments in one place.</p></div><button className="date-chip"><Clock3 size={15}/> Live workspace</button></div>
 
           <div className="hero-card"><div className="hero-glow"/><div className="hero-copy"><div className="hero-label"><Zap size={14}/> AI-POWERED WEB DEFENSE</div><h2>Know your weaknesses.<br/><span>Strengthen your defense.</span></h2><p>Assess your website&apos;s security posture with clear evidence and actionable remediation guidance.</p><a href="#new-scan" className="hero-link">Start a security assessment <ArrowUpRight size={16}/></a></div><div className="hero-graphic"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="shield-graphic"><Shield size={76} strokeWidth={1.1}/><CheckCircle2 size={25} className="shield-check"/></div><div className="orbit-node node-a"/><div className="orbit-node node-b"/><div className="orbit-node node-c"/></div></div>

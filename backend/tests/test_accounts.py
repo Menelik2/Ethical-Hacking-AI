@@ -161,3 +161,46 @@ def test_url_inspection_requires_verification_and_persists_page_path(client):
     assert client.post("/api/scans", json={"hostname": "example.org"}).json()["entry_path"] is None
     assert client.post("/api/scans", json={"url": "https://example.org/docs?query=fixture"}).status_code == 400
     assert client.post("/api/scans", json={"url": "https://other.example.org/docs"}).status_code == 403
+
+
+def test_logout_revokes_only_the_authenticated_session(client):
+    email = "logout-revocation@example.org"
+    first_response = register(client, email)
+    first_token = first_response.cookies["ehai_session"]
+    second_response = client.post("/api/auth/login", json={"email": email, "password": "Correct-Horse-Battery-42"})
+    second_token = second_response.cookies["ehai_session"]
+    assert first_token != second_token
+
+    first_session = {"Authorization": "Bearer " + first_token}
+    second_session = {"Authorization": "Bearer " + second_token}
+    assert client.get("/api/auth/me", headers=first_session).status_code == 200
+    assert client.post("/api/auth/logout", headers=first_session).status_code == 200
+    assert client.get("/api/auth/me", headers=first_session).status_code == 401
+    assert client.get("/api/auth/me", headers=second_session).status_code == 200
+
+
+def test_api_responses_protect_private_data_from_caches(client):
+    assert client.get("/api/auth/me").headers["cache-control"] == "no-store"
+    assert register(client, "cache@example.org").headers["cache-control"] == "no-store"
+    assert client.get("/api/scans").headers["cache-control"] == "no-store"
+
+
+def test_login_ip_quota_applies_across_accounts(client):
+    for index in range(40):
+        response = client.post("/api/auth/login", json={"email": f"unknown-{index}@example.org", "password": "fixture"})
+        assert response.status_code == 401
+    response = client.post("/api/auth/login", json={"email": "different@example.org", "password": "fixture"})
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+
+
+def test_login_account_quota_applies_across_source_addresses(client):
+    credentials = {"email": "distributed@example.org", "password": "fixture"}
+    for source in range(1, 4):
+        with TestClient(app, client=(f"192.0.2.{source}", 12345)) as origin:
+            for _ in range(8):
+                assert origin.post("/api/auth/login", json=credentials).status_code == 401
+    with TestClient(app, client=("192.0.2.4", 12345)) as origin:
+        response = origin.post("/api/auth/login", json=credentials)
+        assert response.status_code == 429
+        assert int(response.headers["retry-after"]) > 0

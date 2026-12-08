@@ -6,7 +6,6 @@ authentication attempts, payload injection, and state-changing methods are never
 from __future__ import annotations
 
 import http.client
-import ipaddress
 import json
 import os
 import socket
@@ -16,7 +15,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
-from .security import resolve_public_addresses
+from .security import is_public_address, resolve_public_addresses
 from .website_checks import review_response
 
 SECURITY_HEADERS = {
@@ -101,7 +100,7 @@ def open_target_socket(hostname: str) -> tuple[socket.socket, list[str]]:
                 key, value = line.split(":", 1)
                 headers[key.strip().lower()] = value.strip()
         pinned_ip = headers.get("x-resolved-address")
-        if not pinned_ip or not ipaddress.ip_address(pinned_ip).is_global:
+        if not pinned_ip or not is_public_address(pinned_ip):
             raise OSError("Egress proxy did not confirm a public pinned destination.")
         raw.settimeout(5)
         return raw, [pinned_ip]

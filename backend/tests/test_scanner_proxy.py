@@ -47,3 +47,17 @@ def test_scanner_requires_proxy_when_configured(monkeypatch):
 
     with pytest.raises(OSError, match="required HTTPS egress proxy"):
         scanner.open_target_socket("example.org")
+
+
+def test_scanner_rejects_nonpublic_proxy_confirmation(monkeypatch):
+    fake = FakeProxySocket()
+    monkeypatch.setenv("HTTPS_PROXY", "http://egress-proxy:3128")
+    monkeypatch.setattr(socket, "create_connection", lambda address, timeout: fake)
+    monkeypatch.setattr(fake, "recv", lambda size: (
+        b"HTTP/1.1 200 Connection Established\r\nX-Resolved-Address: 224.0.0.1\r\n\r\n"
+    ))
+
+    with pytest.raises(OSError, match="public pinned destination"):
+        scanner.open_target_socket("example.org")
+
+    assert fake.closed

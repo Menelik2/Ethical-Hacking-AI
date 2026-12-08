@@ -20,7 +20,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from xml.sax.saxutils import escape as xml_escape
-from sqlalchemy import case, select
+from sqlalchemy import case, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -28,9 +28,12 @@ from sqlalchemy.orm import Session
 load_dotenv()
 
 from .ai import ask_copilot
-from .auth import create_access_token, get_current_user, hash_password, verify_password, validate_auth_config
+from .auth import (
+    AuthenticatedSession, create_access_token, get_authenticated_session, get_current_user,
+    hash_password, validate_auth_config, verify_password,
+)
 from .db import get_db, init_db
-from .models import AuditEvent, DomainChallenge, RateLimitBucket, Scan, User, VerifiedDomain, now_utc
+from .models import AuditEvent, DomainChallenge, RateLimitBucket, RevokedSession, Scan, User, VerifiedDomain, now_utc
 from .security import issue_challenge, normalize_hostname, normalize_inspection_url, resolve_public_addresses, verify_dns_challenge
 
 app = FastAPI(
@@ -52,8 +55,12 @@ app.add_middleware(
 async def enforce_browser_origin(request: Request, call_next):
     origin = request.headers.get("origin")
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and origin and origin not in origins:
-        return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
-    return await call_next(request)
+        response = JSONResponse(status_code=403, content={"detail": "Request origin is not allowed."})
+    else:
+        response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 class RegisterRequest(BaseModel):
@@ -162,7 +169,9 @@ def register(payload: RegisterRequest, response: Response, request: Request, db:
 def login(payload: LoginRequest, response: Response, request: Request, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     client_ip = request.client.host if request.client else "unknown"
+    enforce_rate_limit(db, f"login-ip:{client_ip}", 40, 900)
     enforce_rate_limit(db, f"login:{client_ip}:{email}", 8, 900)
+    enforce_rate_limit(db, f"login-account:{email}", 24, 900)
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
@@ -179,10 +188,18 @@ def me(user: User = Depends(get_current_user)):
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    record_audit(db, user.id, "account.logout", "user", str(user.id))
+def logout(
+    response: Response, session: AuthenticatedSession = Depends(get_authenticated_session), db: Session = Depends(get_db),
+):
+    now = int(datetime.now(timezone.utc).timestamp())
+    db.execute(delete(RevokedSession).where(RevokedSession.expires_at <= now))
+    insert = pg_insert if db.bind.dialect.name == "postgresql" else sqlite_insert
+    revoke = insert(RevokedSession).values(digest=session.digest, expires_at=session.expires_at)
+    db.execute(revoke.on_conflict_do_nothing(index_elements=[RevokedSession.digest]))
+    record_audit(db, session.user.id, "account.logout", "user", str(session.user.id))
     db.commit()
-    response.delete_cookie("ehai_session", path="/", httponly=True, samesite="lax")
+    response.delete_cookie("ehai_session", path="/", httponly=True,
+                           secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="lax")
     return {"logged_out": True}
 
 
