@@ -9,6 +9,7 @@ export type Finding = {
   line?: number;
   remediation: string;
   advisory?: string;
+  component?: Pick<Dependency, "ecosystem" | "name" | "version">;
   check?: string;
 };
 export type Dependency = { ecosystem: "npm" | "PyPI"; name: string; version: string; file: string };
@@ -209,8 +210,9 @@ export async function checkAdvisories(dependencies: Dependency[], signal?: Abort
             const id = advisory?.id;
             if (typeof id !== "string" || !/^[\w.-]+$/.test(id) || item.seen.has(id)) continue;
             item.seen.add(id);
-            for (const { name, version, file } of item.files) {
+            for (const { ecosystem, name, version, file } of item.files) {
               findings.push({ title: `${name}@${version} has an advisory`, severity: "review", file, advisory: id,
+                component: { ecosystem, name, version },
                 remediation: "Check the advisory for a fixed release, upgrade the dependency, regenerate its lockfile, and rescan." });
             }
           }

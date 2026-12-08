@@ -8,6 +8,7 @@ Ethical Hacking AI is a defensive security workspace for developers, learners, a
 | [Function Reviewer](#function-reviewer) for JavaScript and TypeScript snippets | Frontend |
 | [HackerOne report drafts](#hackerone-report-drafts) and captured HTTP evidence | Frontend |
 | [Configuration Auditor](#configuration-auditor) for network, database, and API configuration files | Frontend |
+| [CVE Review](#cve-review) for imported dependency vulnerability reports | Frontend |
 | [Verified URL Inspector](#verified-url-inspector) for a website you control | Full app |
 
 ## Install
@@ -94,6 +95,14 @@ Open [the Configuration Auditor](http://localhost:3000/configuration-audit) from
 | API | OpenAPI 3 in YAML or JSON | 21 |
 
 Expand your review with **Show all checks**, or use **Export JSON** to save results and locations. The auditor reads the supplied text locally and uses configuration values as evidence. Network and database reachability, effective runtime rules, and API behavior require separate validation. Reports include locations, check names, and remediation guidance.
+
+### CVE Review
+
+Open [CVE Review](http://localhost:3000/cve-review) from the dashboard and choose JSON exports from Trivy, Grype, or Project Scanner. Select up to eight files at a time. Each successful import replaces the current review, and identical findings from the same scanner are combined when their component, version, environment, severity, and reported fixes match.
+
+Findings are grouped by component and installed version, with ecosystem and distribution context where the source report supplies it. Search by component, installed version, or advisory ID. Use **Fix availability** to prioritize findings with reported fixed versions, or export the normalized review as JSON. Trivy and Grype reports can include vendor-specific fixes. Project Scanner exports supply advisory IDs and affected dependencies. Use the linked advisory for fix information when the report leaves that field blank.
+
+CVE Review reads the reports locally. Review the vendor guidance for your distribution or package ecosystem before choosing a fixed version.
 
 ### Verified URL Inspector
 
