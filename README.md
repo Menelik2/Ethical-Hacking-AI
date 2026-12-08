@@ -129,11 +129,18 @@ Select **Report file** and open one existing report of up to 4 MB and 5,000 find
 
 **Severity unspecified** means the source supplied no severity. For SQL injection findings, inspect the query associated with the reported parameter and verify that the application binds user-supplied values. The **Report draft** link opens a blank editor for recording confirmed evidence.
 
+#### Network and vulnerability reports
+
+1. Open **Web Application Testing** and choose **Network report file**. Select a saved export of up to 8 MB and 20,000 records.
+2. For **Nmap XML**, review the counts for each open port, transport, and reported service. Compare them with the services your deployment is intended to expose. Closed, filtered, and indeterminate port entries are skipped.
+3. For **Nessus v2** (`.nessus`), review finding names, reported severity, and the supplied solution. Counts represent finding records, so a host can contribute multiple observations.
+4. For **Zeek** connection logs, select a `conn.log` exported in JSON Lines format. Review counts by protocol, responder port, and detected service. A port number alone cannot confirm whether traffic was encrypted. Source and destination addresses stay out of the summary.
+
 #### HAR traffic review
 
 1. Open your browser’s developer tools, select **Network**, use your app, and export the captured requests as a HAR file.
-2. In **Web Application Testing**, choose **HAR capture**. The limit is 8 MB and 20,000 entries.
-3. Review counts by hostname. Check HTTP requests for unintended plaintext traffic and correlate 5xx responses with server logs. A missing status can mean a request was cancelled or the capture was incomplete. The summary shows hostnames and counts and keeps URLs, headers, cookies, and bodies out of the results.
+2. You can also use a HAR exported from a web proxy. In **Web Application Testing**, choose **HAR capture**. The limit is 8 MB and 20,000 entries.
+3. Review counts by hostname for HTTP, HTTPS, WS, and WSS URLs. These schemes describe captured requests and do not verify TLS configuration. Check HTTP requests for unintended plaintext traffic and correlate 5xx responses with server logs. A missing status can mean a request was cancelled or the capture was incomplete. The summary shows hostnames and counts and keeps URLs, headers, cookies, and bodies out of the results.
 
 #### security.txt contact check
 

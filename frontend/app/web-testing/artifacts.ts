@@ -1,4 +1,4 @@
-type TrafficCounts = { host: string; requests: number; http: number; serverErrors: number; noResponse: number };
+type TrafficCounts = { host: string; requests: number; http: number; https: number; ws: number; wss: number; serverErrors: number; noResponse: number };
 
 export function reviewHar(source: string) {
   let input;
@@ -11,10 +11,13 @@ export function reviewHar(source: string) {
   for (const entry of entries) {
     let url: URL;
     try { url = new URL(entry?.request?.url); } catch { skipped++; continue; }
-    if (!["https:", "http:"].includes(url.protocol)) { skipped++; continue; }
-    const counts = hosts.get(url.hostname) ?? { host: url.hostname, requests: 0, http: 0, serverErrors: 0, noResponse: 0 };
+    if (!["https:", "http:", "ws:", "wss:"].includes(url.protocol)) { skipped++; continue; }
+    const counts = hosts.get(url.hostname) ?? { host: url.hostname, requests: 0, http: 0, https: 0, ws: 0, wss: 0, serverErrors: 0, noResponse: 0 };
     counts.requests++;
     if (url.protocol === "http:") counts.http++;
+    else if (url.protocol === "https:") counts.https++;
+    else if (url.protocol === "wss:") counts.wss++;
+    else counts.ws++;
     const status = entry?.response?.status;
     if (!Number.isInteger(status) || status < 100 || status > 599) counts.noResponse++;
     else if (status >= 500) counts.serverErrors++;

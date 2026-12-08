@@ -5,6 +5,7 @@ import { ArrowLeft, FileSearch } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import layout from "../project-scan/project.module.css";
 import styles from "../cve-review/review.module.css";
+import NetworkReview from "./NetworkReview";
 import { ArtifactReviews } from "./ArtifactReviews";
 import { maxReportBytes, parseWebReport } from "./reports";
 
@@ -58,6 +59,7 @@ export default function WebTesting() {
         </div></li>)}</ul>
         {visible.length > limit && <button type="button" onClick={() => setLimit(limit + 50)}>Show more findings</button>}
       </section>}
+      <NetworkReview/>
       <ArtifactReviews/>
     </div>
   </main>;

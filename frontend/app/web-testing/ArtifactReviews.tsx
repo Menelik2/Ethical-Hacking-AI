@@ -45,13 +45,14 @@ export function ArtifactReviews() {
   return <>
     <section className={`${layout.card} ${styles.importer}`} aria-labelledby="har-heading">
       <h2 id="har-heading">HAR traffic review</h2>
-      <p>Import a browser network capture to count HTTP requests, server errors, and missing response statuses by hostname. Only hostnames and counts appear in the review.</p>
+      <p>Import a HAR from your browser or web proxy to review URL schemes, server errors, and missing response statuses by hostname. Only hostnames and counts appear in the review.</p>
       <label>HAR capture<input type="file" accept=".har,.json" disabled={readingHar} onChange={importHar}/></label>
       {harMessage && <p role="alert">{harMessage}</p>}
-      <p role="status">{readingHar ? "Reading capture…" : har && `${har.reviewed} HTTP(S) entries reviewed · ${har.skipped} skipped`}</p>
+      <p role="status">{readingHar ? "Reading capture…" : har && `${har.reviewed} web entries reviewed · ${har.skipped} skipped`}</p>
       {har && <>
         <ul className={layout.findings}>{har.hosts.slice(0, limit).map(row => <li key={row.host}><div>
           <strong>{row.host}</strong><p>{row.requests} requests · {row.http} over HTTP · {row.serverErrors} server errors · {row.noResponse} without a valid status</p>
+          <p>{row.https} HTTPS · {row.ws} WS · {row.wss} WSS</p>
         </div></li>)}</ul>
         {har.hosts.length > limit && <button type="button" onClick={() => setLimit(limit + 30)}>Show more hosts</button>}
       </>}
