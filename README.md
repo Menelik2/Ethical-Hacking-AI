@@ -7,6 +7,7 @@ Ethical Hacking AI is a defensive security workspace for developers, learners, a
 | [Project Scanner](#project-scanner) for local files and dependency advisories | Frontend |
 | [Function Reviewer](#function-reviewer) for JavaScript and TypeScript snippets | Frontend |
 | [HackerOne report drafts](#hackerone-report-drafts) and captured HTTP evidence | Frontend |
+| [Configuration Auditor](#configuration-auditor) for network, database, and API configuration files | Frontend |
 | [Verified URL Inspector](#verified-url-inspector) for a website you control | Full app |
 
 ## Install
@@ -81,6 +82,18 @@ Each run examines up to 2,500 supported files, with limits of 2 MB per file and 
 ### Function Reviewer
 
 Open [the Function Reviewer](http://localhost:3000/code-review) from Project Scanner and paste a JavaScript, TypeScript, JSX, or TSX snippet. It parses up to 100,000 characters locally and reports selected risks and logic errors, including async callbacks passed to `forEach`, assignments in conditions, returns in `finally`, raw HTML insertion, and disabled TLS verification. Select a finding’s line to highlight it in the editor, or export finding metadata as JSON. The checks are syntax-based and need review in context.
+
+### Configuration Auditor
+
+Open [the Configuration Auditor](http://localhost:3000/configuration-audit) from the dashboard. Select a format, paste an artifact or open a local file, and choose **Review configuration**. The auditor runs 57 checks across these formats:
+
+| Area | Formats | Checks |
+| --- | --- | ---: |
+| Network | Docker Compose and Kubernetes manifests | 18 |
+| Database | PostgreSQL settings, pg_hba.conf rules, MySQL server settings, and Redis configuration | 18 |
+| API | OpenAPI 3 in YAML or JSON | 21 |
+
+Expand your review with **Show all checks**, or use **Export JSON** to save results and locations. The auditor reads the supplied text locally and uses configuration values as evidence. Network and database reachability, effective runtime rules, and API behavior require separate validation. Reports include locations, check names, and remediation guidance.
 
 ### Verified URL Inspector
 

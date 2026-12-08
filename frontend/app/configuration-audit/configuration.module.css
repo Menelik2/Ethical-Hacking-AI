@@ -1,0 +1,10 @@
+.inputs { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
+.inputs label { min-width: 0; flex: 1 1 210px; }
+.inputs input { min-width: 0; max-width: 100%; color: var(--text); }
+.inputs input::file-selector-button {
+  background: #18283b; color: var(--text); border: 1px solid #395167;
+  padding: 6px 9px; border-radius: 5px; margin-right: 6px;
+}
+.toggle { display: flex; align-items: center; gap: 6px; }
+.toggle input { accent-color: var(--cyan); }
+.result { min-width: 0; }
