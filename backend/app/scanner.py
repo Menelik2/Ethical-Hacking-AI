@@ -11,6 +11,7 @@ import os
 import socket
 import ssl
 import time
+from collections import deque
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -205,6 +206,41 @@ def inspect_openapi_document(document: dict, hostname: str) -> dict | None:
         if parsed.scheme != 'https' or parsed.hostname != hostname: external_servers.append(server_url)
     return {'version': str(document.get('openapi') or document.get('swagger'))[:40], 'path_count': len(paths), 'operation_count': len(operations), 'security_scheme_names': sorted(str(name)[:100] for name in schemes)[:30], 'operations_without_declared_security': no_security[:100], 'operations_without_declared_security_count': len(no_security), 'servers': servers[:20], 'external_or_non_https_servers': external_servers[:20]}
 
+def has_framing_policy(headers: dict[str, str]) -> bool:
+    csp_directives = {
+        parts[0].lower() for directive in headers.get("content-security-policy", "").split(";")
+        if len(parts := directive.split()) > 1
+    }
+    return (
+        "frame-ancestors" in csp_directives
+        or headers.get("x-frame-options", "").strip().lower() in {"deny", "sameorigin"}
+    )
+
+
+def page_header_issues(status: int, headers: dict[str, str]) -> list[dict[str, str]]:
+    if not 200 <= status < 300 or status in {204, 205}:
+        return []
+    is_html = headers.get("content-type", "").split(";", 1)[0].strip().lower() == "text/html"
+    issues = [
+        {"title": f"Missing {name}", "remediation": remediation}
+        for name, (_, remediation) in SECURITY_HEADERS.items()
+        if (is_html or name in {"strict-transport-security", "x-content-type-options"})
+        and not headers.get(name, "").strip()
+    ]
+    nosniff = headers.get("x-content-type-options", "").strip().lower()
+    if nosniff and nosniff != "nosniff":
+        issues.append({
+            "title": "X-Content-Type-Options value is not nosniff",
+            "remediation": "Set X-Content-Type-Options to nosniff.",
+        })
+    if is_html and not has_framing_policy(headers):
+        issues.append({
+            "title": "HTML response lacks an explicit framing policy",
+            "remediation": "Set CSP frame-ancestors to the origins allowed to embed this page, or use 'none' if framing is unnecessary.",
+        })
+    return issues
+
+
 def inspect_page_response(findings: list[dict], path: str, status: int, headers: dict[str, str]):
     if status in {404, 410}:
         add_finding(findings, "PAGE-NOT-FOUND", "Crawled page is unavailable", "Low",
@@ -215,13 +251,10 @@ def inspect_page_response(findings: list[dict], path: str, status: int, headers:
                     f"The response for {path} returned HTTP {status}.",
                     "Review application and proxy logs for this route and correct the cause of the error.")
 
-    if 200 <= status < 300 and "text/html" in headers.get("content-type", "").lower():
-        csp_directives = {parts[0].lower() for directive in headers.get("content-security-policy", "").split(";")
-                          if (parts := directive.split())}
-        if "frame-ancestors" not in csp_directives and headers.get("x-frame-options", "").strip().lower() not in {"deny", "sameorigin"}:
-            add_finding(findings, "HTML-FRAME-PROTECTION", "HTML response lacks an explicit framing policy", "Low",
-                        f"The HTML response for {path} declared neither CSP frame-ancestors nor a recognized X-Frame-Options value.",
-                        "Set CSP frame-ancestors to the origins allowed to embed this page, or use 'none' if framing is unnecessary.")
+    if 200 <= status < 300 and "text/html" in headers.get("content-type", "").lower() and not has_framing_policy(headers):
+        add_finding(findings, "HTML-FRAME-PROTECTION", "HTML response lacks an explicit framing policy", "Low",
+                    f"The HTML response for {path} declared neither CSP frame-ancestors nor a recognized X-Frame-Options value.",
+                    "Set CSP frame-ancestors to the origins allowed to embed this page, or use 'none' if framing is unnecessary.")
 
     cache_directives = {part.partition("=")[0].strip().lower()
                         for part in headers.get("cache-control", "").split(",")}
@@ -281,9 +314,13 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
     addresses: list[str] = []
     tls: dict | None = None
     pages: list[dict] = []
-    queue = [entry_path or "/"]
+    diagnostics: list[dict] = []
+    initial_path = entry_path or "/"
+    queue = deque([initial_path])
+    scheduled = {initial_path}
     page_limit = MAX_PAGES if entry_path is None else 1
-    visited: set[str] = set()
+    linked_from: dict[str, set[str]] = {}
+    dropped_links = False
     started = time.monotonic()
     first_status: int | None = None
     website_checks: list[dict] = []
@@ -293,74 +330,89 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
     exposed_server_values: set[str] = set()
     cookie_issues: set[str] = set()
 
-    while queue and len(visited) < page_limit and time.monotonic() - started < MAX_SCAN_SECONDS:
-        path = queue.pop(0)
-        if path in visited:
-            continue
-        visited.add(path)
+    while queue and time.monotonic() - started < MAX_SCAN_SECONDS:
+        path = queue.popleft()
         try:
             status, headers, body, resolved, page_tls = fetch_page(hostname, path)
-            if not addresses:
-                addresses = resolved
-            if first_status is None:
-                first_status = status
-                tls = page_tls
-                website_checks = review_response(
-                    hostname, path, status, headers, tls, body,
-                    complete_body=len(body) < MAX_BODY_BYTES, audit_origin=CORS_PROBE_ORIGIN,
-                )
-                days_left = tls.get("certificate_days_remaining") if tls else None
-                if days_left is not None and days_left < 14:
-                    add_finding(findings, "TLS-CERT-EXPIRING", "TLS certificate expires soon", "Medium",
-                                f"Certificate has {days_left} days remaining.",
-                                "Renew the certificate and automate renewal monitoring.")
-
-            pages.append({"path": path, "status": status, "content_type": headers.get("content-type", "")[:120]})
-            inspect_page_response(findings, path, status, headers)
-            for name, (severity, remediation) in SECURITY_HEADERS.items():
-                if name not in headers:
-                    add_finding(findings, f"HEADER-{name.upper()}",
-                                f"Missing {name}", severity,
-                                f"The HTTPS response for {path} did not include {name}.", remediation)
-            allowed_origin = headers.get("access-control-allow-origin", "").strip()
-            allow_credentials = headers.get("access-control-allow-credentials", "").strip().lower() == "true"
-            if allowed_origin == CORS_PROBE_ORIGIN and allow_credentials:
-                add_finding(findings, "CORS-REFLECTED-CREDENTIALS", "CORS reflects an untrusted origin with credentials enabled", "High",
-                            f"The response for {path} allowed the scanner's untrusted Origin and also enabled credentials. Sensitive-data exposure depends on endpoint behavior and requires manual validation.",
-                            "Use an explicit allowlist of trusted origins; never reflect arbitrary Origin values when credentials are enabled.")
-            elif allowed_origin == CORS_PROBE_ORIGIN:
-                add_finding(findings, "CORS-REFLECTED-ORIGIN", "CORS reflects an untrusted origin", "Medium",
-                            f"The response for {path} returned Access-Control-Allow-Origin for the scanner's untrusted Origin.",
-                            "Use an explicit allowlist of trusted origins and review whether the endpoint returns sensitive data.")
-            elif allowed_origin == "*":
-                add_finding(findings, "CORS-WILDCARD", "Wildcard CORS policy observed", "Info",
-                            f"The response for {path} allows any origin. Browsers do not permit wildcard origins with credentialed requests.",
-                            "Confirm that the resource is intentionally public; use a narrower origin policy for sensitive data.")
-            if headers.get("content-security-policy") and ("'unsafe-inline'" in headers["content-security-policy"] or "'unsafe-eval'" in headers["content-security-policy"]):
-                add_finding(findings, "CSP-UNSAFE-DIRECTIVE", "Content Security Policy uses unsafe directives", "Medium",
-                            f"The response for {path} includes unsafe-inline or unsafe-eval.",
-                            "Prefer nonce- or hash-based script policies and remove unsafe directives where possible.")
-            for name in ("server", "x-powered-by"):
-                if headers.get(name):
-                    exposed_server_values.add(f"{name}: {headers[name][:160]}")
-            cookie_issues.update(inspect_cookie_attributes(findings, path, headers.get("set-cookie", "")))
-            content_type = headers.get("content-type", "").lower()
-            if "text/html" in content_type and body:
-                parser = PageInspector()
-                parser.feed(body.decode("utf-8", errors="replace"))
-                mixed_content_count += len(parser.mixed_content)
-                form_count += len(parser.forms)
-                password_form_count += sum(1 for form in parser.forms if form["has_password"])
-                for form in parser.forms:
-                    if form["has_password"]:
-                        inspect_password_form(findings, hostname, path, form)
-                for link in parser.links if entry_path is None else ():
-                    candidate = same_origin_crawl_path(hostname, path, link)
-                    if candidate and candidate not in visited and candidate not in queue:
-                        queue.append(candidate)
-        except (OSError, ssl.SSLError, TimeoutError, http.client.HTTPException, ValueError) as exc:
-            add_finding(findings, f"PAGE-CONNECTION-{len(visited)}", "Could not inspect an in-scope page", "Info",
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            diagnostics.append({"path": path, "status": None, "header_issues": []})
+            add_finding(findings, f"PAGE-CONNECTION-{len(diagnostics)}", "Could not inspect an in-scope page", "Info",
                         f"Path {path}: {type(exc).__name__}.", "Review availability and repeat the assessment if appropriate.")
+            continue
+        if not addresses:
+            addresses = resolved
+        if first_status is None:
+            first_status = status
+            tls = page_tls
+            website_checks = review_response(
+                hostname, path, status, headers, tls, body,
+                complete_body=len(body) < MAX_BODY_BYTES, audit_origin=CORS_PROBE_ORIGIN,
+            )
+            days_left = tls.get("certificate_days_remaining") if tls else None
+            if days_left is not None and days_left < 14:
+                add_finding(findings, "TLS-CERT-EXPIRING", "TLS certificate expires soon", "Medium",
+                            f"Certificate has {days_left} days remaining.",
+                            "Renew the certificate and automate renewal monitoring.")
+
+        pages.append({"path": path, "status": status, "content_type": headers.get("content-type", "")[:120]})
+        diagnostics.append({"path": path, "status": status, "header_issues": page_header_issues(status, headers)})
+        inspect_page_response(findings, path, status, headers)
+        for name, (severity, remediation) in SECURITY_HEADERS.items():
+            if name not in headers:
+                add_finding(findings, f"HEADER-{name.upper()}",
+                            f"Missing {name}", severity,
+                            f"The HTTPS response for {path} did not include {name}.", remediation)
+        allowed_origin = headers.get("access-control-allow-origin", "").strip()
+        allow_credentials = headers.get("access-control-allow-credentials", "").strip().lower() == "true"
+        if allowed_origin == CORS_PROBE_ORIGIN and allow_credentials:
+            add_finding(findings, "CORS-REFLECTED-CREDENTIALS", "CORS reflects an untrusted origin with credentials enabled", "High",
+                        f"The response for {path} allowed the scanner's untrusted Origin and also enabled credentials. Sensitive-data exposure depends on endpoint behavior and requires manual validation.",
+                        "Use an explicit allowlist of trusted origins; never reflect arbitrary Origin values when credentials are enabled.")
+        elif allowed_origin == CORS_PROBE_ORIGIN:
+            add_finding(findings, "CORS-REFLECTED-ORIGIN", "CORS reflects an untrusted origin", "Medium",
+                        f"The response for {path} returned Access-Control-Allow-Origin for the scanner's untrusted Origin.",
+                        "Use an explicit allowlist of trusted origins and review whether the endpoint returns sensitive data.")
+        elif allowed_origin == "*":
+            add_finding(findings, "CORS-WILDCARD", "Wildcard CORS policy observed", "Info",
+                        f"The response for {path} allows any origin. Browsers do not permit wildcard origins with credentialed requests.",
+                        "Confirm that the resource is intentionally public; use a narrower origin policy for sensitive data.")
+        if headers.get("content-security-policy") and ("'unsafe-inline'" in headers["content-security-policy"] or "'unsafe-eval'" in headers["content-security-policy"]):
+            add_finding(findings, "CSP-UNSAFE-DIRECTIVE", "Content Security Policy uses unsafe directives", "Medium",
+                        f"The response for {path} includes unsafe-inline or unsafe-eval.",
+                        "Prefer nonce- or hash-based script policies and remove unsafe directives where possible.")
+        for name in ("server", "x-powered-by"):
+            if headers.get(name):
+                exposed_server_values.add(f"{name}: {headers[name][:160]}")
+        cookie_issues.update(inspect_cookie_attributes(findings, path, headers.get("set-cookie", "")))
+        content_type = headers.get("content-type", "").lower()
+        if "text/html" in content_type and body:
+            parser = PageInspector()
+            try:
+                parser.feed(body.decode("utf-8", errors="replace"))
+            except (AssertionError, ValueError):
+                add_finding(findings, f"PAGE-HTML-PARSE-{len(diagnostics)}", "HTML metadata could not be fully inspected", "Info",
+                            f"The HTML parser could not finish on {path}. Response status and headers were collected.",
+                            "Review the page markup and repeat the assessment after correcting invalid output.")
+            mixed_content_count += len(parser.mixed_content)
+            form_count += len(parser.forms)
+            password_form_count += sum(1 for form in parser.forms if form["has_password"])
+            for form in parser.forms:
+                if form["has_password"]:
+                    inspect_password_form(findings, hostname, path, form)
+            for link in parser.links if entry_path is None else ():
+                candidate = same_origin_crawl_path(hostname, path, link)
+                if not candidate or candidate == path:
+                    continue
+                if candidate not in scheduled:
+                    if len(scheduled) >= page_limit:
+                        dropped_links = True
+                        continue
+                    scheduled.add(candidate)
+                    queue.append(candidate)
+                linked_from.setdefault(candidate, set()).add(path)
+
+    for diagnostic in diagnostics:
+        diagnostic["linked_from"] = sorted(linked_from.get(diagnostic["path"], ()))
 
     api_inventory = None
     api_spec_path = None
@@ -431,6 +483,7 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "tls": tls,
         "pages": pages,
+        "page_diagnostics": diagnostics,
         "api_inventory": api_inventory,
         "api_spec_path": api_spec_path,
         "crawl": {
@@ -439,7 +492,7 @@ def run_passive_assessment(hostname: str, *, entry_path: str | None = None) -> d
             "forms_observed": form_count,
             "password_forms_observed": password_form_count,
             "mixed_content_references": mixed_content_count,
-            "crawl_truncated": bool(queue),
+            "crawl_truncated": bool(queue) or dropped_links,
         },
         "findings": findings,
         "website_checks": website_checks,

@@ -142,9 +142,82 @@ def test_single_url_inspection_fetches_only_the_supplied_path(monkeypatch):
     assert requests == [("example.org", "/docs")]
     assert report["entry_path"] == "/docs"
     assert report["crawl"]["pages_inspected"] == 1
+    assert [page["path"] for page in report["page_diagnostics"]] == ["/docs"]
+    assert report["page_diagnostics"][0]["linked_from"] == []
     assert report["crawl"]["page_limit"] == 1
     assert report["crawl"]["crawl_truncated"] is False
     assert report["api_inventory"] is None
     assert len(report["website_checks"]) == 53
     assert sum(finding["id"] == "HEADER-STRICT-TRANSPORT-SECURITY" for finding in report["findings"]) == 1
     assert any(finding["id"] == "HTML-FRAME-PROTECTION" for finding in report["findings"])
+
+
+def test_page_diagnostics_trace_broken_paths_and_nonuniform_headers(monkeypatch):
+    from app import scanner
+
+    calls = []
+    protected = {
+        "content-type": "text/html",
+        "strict-transport-security": "max-age=31536000",
+        "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
+        "referrer-policy": "strict-origin",
+        "permissions-policy": "camera=()",
+        "x-content-type-options": "nosniff",
+    }
+
+    def fetch_page(hostname, path):
+        assert hostname == "example.org"
+        calls.append(path)
+        if path == "/":
+            return 200, protected, (
+                b'<a href="/guide">Guide</a><a href="/missing?tracking=fixture">Missing</a>'
+                b'<a href="/timeout">Pending</a><a href="/beyond-budget">Beyond budget</a>'
+            ), [], None
+        if path == "/guide":
+            return 200, {"content-type": "text/html"}, b'<a href="/missing#intro">Missing</a>', [], None
+        if path == "/timeout":
+            raise TimeoutError
+        return 404, {"content-type": "text/html"}, b"", [], None
+
+    monkeypatch.setattr(scanner, "MAX_PAGES", 4)
+    monkeypatch.setattr(scanner, "fetch_page", fetch_page)
+    result = scanner.run_passive_assessment("example.org")
+    assert calls == ["/", "/guide", "/missing", "/timeout", "/openapi.json", "/api/openapi.json", "/swagger.json"]
+    assert result["crawl"]["crawl_truncated"] is True
+    assert result["crawl"]["pages_inspected"] == 3
+    diagnostics = {page["path"]: page for page in result["page_diagnostics"]}
+    assert diagnostics["/"]["header_issues"] == []
+    assert len(diagnostics["/guide"]["header_issues"]) == 6
+    assert diagnostics["/missing"] == {"path": "/missing", "status": 404, "header_issues": [], "linked_from": ["/", "/guide"]}
+    assert diagnostics["/timeout"] == {"path": "/timeout", "status": None, "header_issues": [], "linked_from": ["/"]}
+    assert "tracking" not in str(result["page_diagnostics"])
+
+
+def test_page_diagnostic_does_not_treat_api_as_html():
+    from app.scanner import page_header_issues
+
+    headers = {
+        "content-type": "application/json",
+        "strict-transport-security": "max-age=31536000",
+        "x-content-type-options": "invalid",
+    }
+    assert [issue["title"] for issue in page_header_issues(200, headers)] == ["X-Content-Type-Options value is not nosniff"]
+    assert page_header_issues(204, {}) == []
+
+
+def test_parser_failure_preserves_observed_response_diagnostics(monkeypatch):
+    from app import scanner
+    from app.website_checks import AuditMarkup
+
+    def reject_markup(self, source):
+        raise ValueError("Test parser failure")
+
+    monkeypatch.setattr(scanner.PageInspector, "feed", reject_markup)
+    monkeypatch.setattr(AuditMarkup, "feed", reject_markup)
+    monkeypatch.setattr(scanner, "fetch_page", lambda hostname, path: (
+        200, {"content-type": "text/html"}, b"<p>Sample page</p>", [], None,
+    ))
+    report = scanner.run_passive_assessment("example.org", entry_path="/docs")
+    assert report["page_diagnostics"][0]["status"] == 200
+    assert any(finding["id"] == "PAGE-HTML-PARSE-1" for finding in report["findings"])
+    assert next(check for check in report["website_checks"] if check["id"] == "WEB-HTML-HTTP-SCRIPT")["status"] == "not_applicable"

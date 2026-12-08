@@ -90,6 +90,8 @@ Open [the Function Reviewer](http://localhost:3000/code-review) from Project Sca
 4. When the worker finishes, use **Search findings** and the category and severity filters to triage the results. Findings are ordered by severity. Expand a finding to see observations and remediation. For pending jobs, select the assessment in **Assessment history** to refresh its status.
 5. Use **Download PDF** or **Export JSON** to save the completed assessment. Use **Draft HackerOne report** inside a finding to carry its evidence into the editor.
 
+Open **Page diagnostics** to trace unavailable pages and server errors to links on inspected pages and to see security header observations by route. The **Show pages** filter narrows the view to response or header issues. Expand a row to draft a report with that page’s URL and observations. JSON exports include the page diagnostics.
+
 Use **Compare assessments** to select an earlier completed scan of the same hostname and page scope. Review findings newly observed, still observed, or no longer observed, and check for differences in coverage.
 
 Completed scans include **53 website checks** on the initial response. Expand the checks to see observations across transport, redirects, HTTP headers, browser policies, cookies, caching, and HTML resources. Checks that lack the relevant response data are marked **Not evaluated**. JSON exports include the full check table, and PDF exports include coverage totals. The checks use the existing response and bounded HTML sample.

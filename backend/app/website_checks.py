@@ -215,8 +215,11 @@ def review_response(
     markup = AuditMarkup()
     html_available = html and 200 <= status < 300 and bool(body) and complete_body
     if html_available:
-        markup.feed(body.decode("utf-8", errors="replace"))
-        markup.close()
+        try:
+            markup.feed(body.decode("utf-8", errors="replace"))
+            markup.close()
+        except (AssertionError, ValueError):
+            html_available = False
 
     def any_element(tag, predicate):
         elements = markup.elements[tag]

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import WebsiteChecks, { type WebsiteCheck } from "./website-checks";
 import FindingTriage from "./finding-triage";
+import PageDiagnostics, { type PageDiagnostic } from "./page-diagnostics";
 import AssessmentComparison from "./assessment-comparison";
 import { findingTitle, sameTarget, type AssessmentSnapshot } from "./assessment-findings";
 import ReportWorkspace, { type ReportSource } from "./bug-report/report-workspace";
@@ -15,7 +16,7 @@ import {
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-type ScanResult = AssessmentSnapshot & { website_checks?: WebsiteCheck[]; api_inventory?: { path_count:number; operation_count:number; security_scheme_names:string[]; operations_without_declared_security_count:number; external_or_non_https_servers:string[] } | null; api_spec_path?: string | null; crawl?: { pages_inspected:number; page_limit:number; forms_observed:number; password_forms_observed:number; mixed_content_references:number; crawl_truncated:boolean }; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
+type ScanResult = AssessmentSnapshot & { page_diagnostics?: PageDiagnostic[]; website_checks?: WebsiteCheck[]; api_inventory?: { path_count:number; operation_count:number; security_scheme_names:string[]; operations_without_declared_security_count:number; external_or_non_https_servers:string[] } | null; api_spec_path?: string | null; crawl?: { pages_inspected:number; page_limit:number; forms_observed:number; password_forms_observed:number; mixed_content_references:number; crawl_truncated:boolean }; summary: { total: number; critical: number; high: number; medium: number; low: number }; tls?: Record<string, string | number | null> };
 type ScanHistoryItem = { id: string; hostname: string; entry_path?: string | null; status: string; created_at: string | null; completed_at: string | null; summary?: { total?: number; high?: number } | null };
 type AuditItem = { id:number; event_type:string; resource_type:string|null; resource_id:string|null; created_at:string|null };
 
@@ -254,6 +255,7 @@ export default function Home() {
   if (!authUser) return <main className="auth-shell"><section className="auth-card"><div className="brand-mark"><ShieldCheck size={22}/></div><div className="eyebrow"><span className="pulse"/> DEFENSIVE SECURITY WORKSPACE</div><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="subtitle">Secure your web applications with evidence-based security assessments.</p><form onSubmit={submitAuth} className="auth-form"><label htmlFor="auth-email">Email address</label><input id="auth-email" type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="you@example.com"/><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} minLength={authMode === "register" ? 12 : 1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "At least 12 characters" : "Your password"}/>{authMode === "register"&&<><label htmlFor="workspace-mode">Workspace experience</label><select id="workspace-mode" value={workspaceMode} onChange={e=>setWorkspaceMode(e.target.value as "beginner"|"professional")}><option value="beginner">Beginner — guided explanations</option><option value="professional">Professional — concise technical view</option></select></>}<button type="submit">{authMode === "register" ? "Create secure account" : "Sign in"}</button>{authMessage&&<p className="message">{authMessage}</p>}</form><p className="auth-switch">{authMode === "register" ? "Already have an account?" : "New to Ethical Hacking AI?"} <button onClick={()=>{setAuthMode(authMode === "register" ? "login" : "register");setAuthMessage("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p><p className="helper">Sessions use HttpOnly cookies. Use a unique password and only assess domains you are authorized to test.</p><Link href="/project-scan" className="text-action project-entry">Open Project Scanner <ArrowUpRight size={14}/></Link><Link href="/bug-report" className="text-action project-entry">Draft a HackerOne report <ArrowUpRight size={14}/></Link></section></main>;
 
   const findings = scanResult?.findings || demoFindings;
+  const diagnosticPages = scanResult?.page_diagnostics ?? scanResult?.pages ?? [];
   const historyIndex = scanHistory.findIndex(item => item.id === latestScanId);
   const earlierScans = scanResult && historyIndex >= 0
     ? scanHistory.slice(historyIndex + 1).filter(item => item.status === "completed" && sameTarget(item, scanResult))
@@ -352,16 +354,18 @@ export default function Home() {
                 <span><strong>{scanResult.api_inventory.operations_without_declared_security_count}</strong> operations without declared security</span>
               </>}
             </div>}
-            {!!scanResult?.website_checks?.length && <WebsiteChecks key={latestScanId} checks={scanResult.website_checks}/>}
-            <FindingTriage key={latestScanId ?? "example"} findings={findings} onDraft={scanResult ? finding => setReportSource({
+            {!!scanResult?.website_checks?.length && <WebsiteChecks key={`checks-${latestScanId}`} checks={scanResult.website_checks}/>}
+            <FindingTriage key={`findings-${latestScanId ?? "example"}`} findings={findings} onDraft={scanResult ? finding => setReportSource({
               title: findingTitle(finding),
               asset: "https://" + scanResult.hostname + (scanResult.entry_path || ""),
               evidence: finding.evidence || finding.detail || "",
               remediation: finding.remediation,
             }) : undefined}/>
           </section>
+          {scanResult && diagnosticPages.length > 0 && <PageDiagnostics
+            key={`diagnostics-${latestScanId}`} hostname={scanResult.hostname} pages={diagnosticPages} onDraft={setReportSource}/>}
           {scanResult && latestScanId && <AssessmentComparison
-            key={latestScanId} current={scanResult} earlier={earlierScans} load={loadComparison}/>}
+            key={`comparison-${latestScanId}`} current={scanResult} earlier={earlierScans} load={loadComparison}/>}
           {scanHistory.length > 0 && (
             <section className="panel history-panel">
               <div className="panel-heading">
